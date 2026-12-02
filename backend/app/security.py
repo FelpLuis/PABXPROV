@@ -1,0 +1,88 @@
+"""Autenticação: hash de senha (PBKDF2) e tokens JWT."""
+import base64
+import hashlib
+import hmac
+import os
+import secrets
+from datetime import datetime, timedelta, timezone
+
+import jwt
+from fastapi import Depends, HTTPException, status
+from fastapi.security import OAuth2PasswordBearer
+from sqlalchemy.orm import Session
+
+from .config import get_settings
+from .db import get_db
+from .models import User
+
+_ITERATIONS = 240_000
+oauth2_scheme = OAuth2PasswordBearer(tokenUrl="/api/auth/login")
+
+
+def hash_password(password: str) -> str:
+    salt = os.urandom(16)
+    digest = hashlib.pbkdf2_hmac("sha256", password.encode(), salt, _ITERATIONS)
+    return f"pbkdf2${_ITERATIONS}${base64.b64encode(salt).decode()}${base64.b64encode(digest).decode()}"
+
+
+def verify_password(password: str, stored: str) -> bool:
+    try:
+        _, iterations, salt_b64, digest_b64 = stored.split("$")
+        digest = hashlib.pbkdf2_hmac("sha256", password.encode(), base64.b64decode(salt_b64), int(iterations))
+        return hmac.compare_digest(digest, base64.b64decode(digest_b64))
+    except (ValueError, TypeError):
+        return False
+
+
+def generate_secret(length: int = 16) -> str:
+    alphabet = "abcdefghijkmnopqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789"
+    return "".join(secrets.choice(alphabet) for _ in range(length))
+
+
+def create_token(user: User) -> str:
+    settings = get_settings()
+    payload = {
+        "sub": str(user.id),
+        "role": user.role,
+        "tenant_id": user.tenant_id,
+        "exp": datetime.now(timezone.utc) + timedelta(minutes=settings.token_expire_minutes),
+    }
+    return jwt.encode(payload, settings.secret_key, algorithm="HS256")
+
+
+def get_current_user(token: str = Depends(oauth2_scheme), db: Session = Depends(get_db)) -> User:
+    cred_error = HTTPException(status.HTTP_401_UNAUTHORIZED, "Credenciais inválidas", {"WWW-Authenticate": "Bearer"})
+    try:
+        payload = jwt.decode(token, get_settings().secret_key, algorithms=["HS256"])
+        user_id = int(payload["sub"])
+    except (jwt.PyJWTError, KeyError, ValueError):
+        raise cred_error from None
+    user = db.get(User, user_id)
+    if not user or not user.active:
+        raise cred_error
+    return user
+
+
+def require_roles(*roles: str):
+    def checker(user: User = Depends(get_current_user)) -> User:
+        if user.role not in roles:
+            raise HTTPException(status.HTTP_403_FORBIDDEN, "Sem permissão")
+        return user
+
+    return checker
+
+
+require_superadmin = require_roles("superadmin")
+require_admin = require_roles("superadmin", "admin")
+require_supervisor = require_roles("superadmin", "admin", "supervisor")
+
+
+def resolve_tenant_id(user: User, tenant_id: int | None) -> int:
+    """Superadmin escolhe a empresa via ?tenant_id=; demais usuários ficam presos à sua empresa."""
+    if user.role == "superadmin":
+        if tenant_id is None:
+            raise HTTPException(status.HTTP_400_BAD_REQUEST, "Informe tenant_id")
+        return tenant_id
+    if user.tenant_id is None:
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "Usuário sem empresa")
+    return user.tenant_id

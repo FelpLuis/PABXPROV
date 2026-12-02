@@ -1,0 +1,196 @@
+# PABX Cloud — PABX IP em nuvem multiempresa com discador de cobrança (IXC Provedor)
+
+PABX em nuvem para **revenda**: você hospeda um único servidor e vende o serviço para várias empresas.
+Cada empresa tem seus próprios ramais, troncos SIP, filas, URAs, gravações e relatórios, isolados das demais.
+Inclui um **discador automático com call flow** para o setor de cobrança, que busca os clientes inadimplentes
+direto do **IXC Provedor**.
+
+| Componente | Tecnologia |
+|---|---|
+| Central telefônica | Asterisk 20 (PJSIP) |
+| API + painel | Python (FastAPI) + SPA em JavaScript puro |
+| Banco de dados | PostgreSQL 16 |
+| Implantação | Nativa em Ubuntu 24.04 (VM/LXC Proxmox) ou Docker Compose |
+
+## Funcionalidades
+
+**Revenda (superadmin)**
+- Cadastro de empresas com plano: máx. de ramais, troncos, canais simultâneos e canais do discador, mensalidade.
+- Visão da revenda: empresas ativas, ramais, chamadas, receita mensal. Suspender uma empresa bloqueia o login dela.
+- Diagnóstico do Asterisk (registros, contatos, canais) e reaplicação da configuração.
+
+**PABX (por empresa)**
+- Ramais SIP (criação em lote, senha gerada, dados para configurar o aparelho/softphone, WebRTC opcional).
+- Um ou **vários troncos SIP** por empresa (com registro ou por IP), limite de canais, prefixo de discagem e bina.
+- Rotas de entrada por DID com **horário de atendimento**; destino padrão por tronco.
+- Rotas de saída por padrão de discagem com **failover** entre troncos.
+- Filas de atendimento (rodízio, tocar todos, menos recente...), URAs com menu de teclas, upload de áudios
+  (convertidos automaticamente para o formato do Asterisk).
+- **Todas as ligações registradas** (CDR): entrada, saída, interna e discador, com filtros, exportação CSV e
+  **gravação** ouvida direto no painel.
+- Dashboard em tempo real: chamadas do dia, por hora, TMA, status dos ramais/troncos, chamadas em curso.
+- Ao vivo: desligar chamada, **monitoria** (escutar, sussurrar, entrar) e **click-to-call**.
+- Perfis: administrador, supervisor e agente (agente vê só as próprias ligações).
+
+**Discador de cobrança**
+- Importa do IXC os títulos em aberto (`fn_areceber`, status `A`) vencidos dentro de uma faixa de dias e valor mínimo,
+  agrupa por cliente e busca os telefones (celular, WhatsApp, fixo, comercial).
+- Reimportar atualiza valores e marca como **pago** quem saiu da lista de inadimplentes no IXC.
+- Também aceita contatos manuais ou importação por CSV.
+- Janela de horário e dias da semana, ligações simultâneas, número de tentativas, intervalo entre tentativas,
+  alternância entre os telefones do cliente, detecção de caixa postal (AMD).
+- **Call flow** configurável no painel:
+  - *URA de cobrança*: mensagem → (opcional) fala o valor em aberto → menu de teclas. Cada tecla pode **transferir**
+    para fila/ramal de cobradores, **encerrar** com áudio ou **repetir**, e registra um resultado
+    (transferido, promessa de pagamento, já pagou, retornar, não ligar mais).
+  - *Transferência direta*: quando o cliente atende, vai direto para a fila de cobradores.
+- Acompanhamento por contato: status, tentativas, tecla digitada, última ligação; as ligações aparecem no CDR com a campanha.
+
+## Arquitetura
+
+```
+             Telefones / softphones (SIP)        Operadoras (troncos SIP)
+                           │                               │
+                    ┌──────▼───────────────────────────────▼──────┐
+                    │                 Asterisk 20                  │
+                    │  pjsip/extensions/queues_pabx.conf gerados   │
+                    └──────▲───────────────────────────┬──────────┘
+          reload + Originate│ AMI (127.0.0.1:5038)      │ eventos: Cdr, UserEvent, OriginateResponse
+                    ┌──────┴───────────────────────────▼──────────┐       ┌─────────────┐
+   Navegador ─────► │   API FastAPI + painel  ·  motor do discador │ ────► │ IXC Provedor│
+   (painel)  :8000  └──────────────────────┬───────────────────────┘ HTTPS └─────────────┘
+                                           │
+                                     PostgreSQL
+```
+
+- Cada alteração no painel regenera os arquivos em `/etc/asterisk/pabx/` e recarrega o Asterisk via AMI.
+- Isolamento: cada empresa tem contextos próprios (`from-ext-<empresa>`, `t-<empresa>`, `in-<empresa>-<tronco>`),
+  endpoints prefixados (`<empresa>_<ramal>`) e `accountcode` próprio — uma empresa nunca alcança ramais de outra.
+- O Asterisk envia cada CDR como evento AMI; a API grava no PostgreSQL. Gravações ficam em
+  `/var/spool/asterisk/monitor/<empresa>/AAAA/MM/DD/`.
+
+## Instalação no Proxmox / sem Docker (recomendado)
+
+Em uma VM ou container LXC **Ubuntu 24.04**:
+
+```bash
+git clone -b claude/epic-ptolemy-l7scpu https://github.com/FelpLuis/PABXPROV.git /root/PABXPROV
+```
+
+```bash
+cd /root/PABXPROV && EXTERNAL_IP=SEU_IP_PUBLICO bash install/install.sh
+```
+
+O script instala Asterisk, PostgreSQL e o painel como serviços systemd e mostra o login gerado.
+Guia completo (criação do LXC, NAT/portas, backup, HA no cluster): **[docs/PROXMOX.md](docs/PROXMOX.md)**.
+
+## Instalação alternativa com Docker Compose
+
+Requisitos: VPS Linux com IP público (2 vCPU / 2 GB RAM atendem dezenas de ramais), Docker e Docker Compose.
+
+```bash
+git clone https://github.com/FelpLuis/PABXPROV.git
+```
+
+```bash
+cd PABXPROV && cp .env.example .env
+```
+
+Edite o `.env` (gere os segredos com `openssl rand -hex 32`) e informe `EXTERNAL_IP` e `SIP_PUBLIC_HOST`. Depois:
+
+```bash
+docker compose up -d --build
+```
+
+Acesse `http://SEU_IP:8000` com `ADMIN_EMAIL` / `ADMIN_PASSWORD` do `.env`.
+A documentação interativa da API fica em `http://SEU_IP:8000/api/docs`.
+
+### Portas / firewall
+
+| Porta | Uso | Liberar para |
+|---|---|---|
+| 5060 UDP/TCP | SIP | ramais e operadoras (idealmente só os IPs conhecidos) |
+| 10000–20000 UDP | áudio (RTP) | todos |
+| 8000 TCP | painel/API | coloque atrás de um proxy HTTPS (Caddy/Nginx) |
+| 8088 TCP | WebSocket WebRTC (opcional) | via proxy HTTPS |
+| 5038 / 5432 | AMI / PostgreSQL | **não expor** (já escutam só em 127.0.0.1) |
+
+Recomendado em produção: HTTPS no painel (ex.: Caddy com `reverse_proxy 127.0.0.1:8000`), **fail2ban** lendo
+`/var/log/asterisk/messages.log` (o log de segurança já está habilitado) e backup do volume `pgdata` e `recordings`.
+
+## Primeiros passos
+
+1. **Empresas** → *Nova empresa*: defina o plano e o administrador da empresa.
+2. Selecione a empresa no topo (ou entre com o administrador dela).
+3. **Troncos SIP**: cadastre a(s) operadora(s). Use *Prefixo de discagem* conforme a operadora
+   (ex.: `0`, `0XX15`, `55`) e informe o destino padrão das chamadas recebidas.
+4. **Ramais**: crie os ramais (ou em lote). Em *Configurar aparelho* estão servidor, usuário (`empresa_ramal`) e senha.
+5. **Filas**, **Áudios** e **URAs**: monte o atendimento. Ramais, filas e URAs compartilham a numeração da empresa.
+6. **Rotas de entrada**: associe cada DID a um destino, com horário de atendimento se quiser.
+7. **Rotas de saída**: ex.: padrões `_0XXXXXXXXX.` e `_XXXXXXXXXX.` → tronco principal → tronco reserva.
+
+### Discador de cobrança com IXC
+
+1. No IXC, crie um usuário de API (token) com permissão de leitura em **Clientes** e **Contas a receber**.
+2. **Integração IXC**: informe a URL do IXC, o ID do usuário e o token → *Testar conexão* → *Ver inadimplentes*.
+3. **Áudios**: envie as mensagens (ex.: “Olá, aqui é do Provedor X, identificamos uma pendência...” e
+   “Tecle 1 para falar com um atendente, 2 se já pagou, 3 para receber o boleto...”).
+4. **Filas**: crie a fila dos cobradores (ex.: `600`) com os ramais da equipe.
+5. **Discador** → *Nova campanha*: tronco, horário, tentativas, filtros do IXC (dias de atraso, valor mínimo, filial)
+   e o call flow (teclas → ação → resultado).
+6. *Importar do IXC* → *Iniciar*. Acompanhe em *Contatos* e no Dashboard. Reimporte periodicamente para dar baixa
+   em quem pagou.
+
+CSV para campanhas manuais (separador `;` ou `,`):
+
+```
+nome;telefone;telefone2;documento;valor
+João da Silva;(11) 98888-7777;1133334444;123.456.789-00;149,90
+```
+
+### Falar o valor em aberto (opcional)
+
+A opção “Falar o valor em aberto” usa `SayNumber` em português. Para isso instale no Asterisk um pacote de sons
+**pt_BR** (diretório `/var/lib/asterisk/sounds/pt_BR`) e grave três áudios curtos no volume de sons:
+`pabx/sys/reais.wav`, `pabx/sys/e.wav` e `pabx/sys/centavos.wav` (WAV 8 kHz mono).
+Sem esses arquivos o restante do call flow funciona normalmente — apenas o valor não é falado.
+
+## Desenvolvimento e testes
+
+```bash
+cd backend && pip install -r requirements-dev.txt
+```
+
+```bash
+cd backend && python -m pytest -q
+```
+
+Rodar a API localmente sem Asterisk (SQLite):
+
+```bash
+cd backend && PABX_DATABASE_URL=sqlite:///./dev.db PABX_AMI_ENABLED=false PABX_ASTERISK_CONF_DIR=./conf-dev uvicorn app.main:app --reload
+```
+
+Estrutura:
+
+```
+backend/app/
+  asterisk/confgen.py   gera pjsip/extensions/queues por empresa e o call flow de cada campanha
+  asterisk/ami.py       cliente AMI assíncrono (reconexão, ações, listas, eventos)
+  asterisk/service.py   aplica configuração e grava CDR
+  dialer/engine.py      motor do discador (janela, limites, tentativas, resultados)
+  integrations/ixc.py   cliente da API do IXC Provedor
+  routers/              rotas da API (empresas, telefonia, chamadas, discador, sistema)
+asterisk/conf/          configuração base do Asterisk (subrotinas de gravação, limites, saída, discador)
+frontend/               painel web
+```
+
+O projeto foi validado de ponta a ponta com Asterisk 20 real: geração/recarga da configuração, discador originando
+pelo tronco, call flow com tecla (DTMF) transferindo para a fila, CDR com campanha e gravação no PostgreSQL.
+
+## Próximos passos sugeridos
+
+- Correio de voz e captura de chamadas por grupo.
+- Registrar no IXC (atendimento/observação) o resultado de cada ligação da cobrança.
+- Envio de boleto/PIX por SMS ou WhatsApp quando o cliente escolher a opção no call flow.
+- Relatórios de faturamento por empresa (minutos por tronco) para a revenda.

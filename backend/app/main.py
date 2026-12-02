@@ -15,7 +15,7 @@ from .config import get_settings
 from .db import Base, SessionLocal, engine
 from .dialer.engine import DialerEngine, set_engine
 from .models import User
-from .routers import admin, calls, dialer, system, telephony
+from .routers import admin, branding, calls, dialer, system, telephony
 from .security import hash_password
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
@@ -81,6 +81,7 @@ app = FastAPI(title="PABX Cloud", version="1.0.0", lifespan=lifespan, docs_url="
 
 for r in (
     admin.router,
+    branding.router,
     telephony.extensions_router,
     telephony.trunks_router,
     telephony.inbound_router,

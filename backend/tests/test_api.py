@@ -147,3 +147,40 @@ def test_reseller_summary(client, root, tenant):
     r = client.get("/api/reseller/summary", headers=root)
     assert r.status_code == 200
     assert r.json()["total_tenants"] == 1
+
+
+def test_branding(client, root, admin):
+    b = client.get("/api/branding").json()  # público
+    assert b["company_name"] == "UPDOWN Telecom" and b["logo"] is None
+    payload = {**{k: b[k] for k in ("company_name", "product_name", "tagline", "support_phone", "support_email", "website")},
+               "primary_color": "#ff0000", "accent_color": "#00ff00", "sidebar_color": "#000000"}
+    assert client.put("/api/branding", json=payload, headers=admin).status_code == 403
+    assert client.put("/api/branding", json={**payload, "primary_color": "red"}, headers=root).status_code == 422
+    assert client.put("/api/branding", json=payload, headers=root).json()["primary_color"] == "#ff0000"
+    svg = b'<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"/>'
+    r = client.post("/api/branding/logo", files={"file": ("logo.svg", svg, "image/svg+xml")}, headers=root)
+    assert r.status_code == 200 and r.json()["logo"].startswith("data:image/svg+xml;base64,")
+    r = client.post("/api/branding/logo", files={"file": ("x.txt", b"x", "text/plain")}, headers=root)
+    assert r.status_code == 422
+    assert client.get("/api/branding").json()["primary_color"] == "#ff0000"
+
+
+def test_branding_favicon_and_bundled_assets(client, root, tmp_path, monkeypatch):
+    from app.routers import branding
+
+    ico = b"\x89PNG\r\n\x1a\nfake"
+    r = client.post("/api/branding/logo?variant=icon", files={"file": ("f.png", ico, "image/png")}, headers=root)
+    assert r.status_code == 200 and r.json()["favicon"].startswith("data:image/png;base64,")
+    assert client.post("/api/branding/logo?variant=xx", files={"file": ("f.png", ico, "image/png")}, headers=root).status_code == 422
+    assert client.delete("/api/branding/logo?variant=icon", headers=root).json()["favicon"] is None
+
+    # arquivos oficiais embutidos em frontend/brand/
+    monkeypatch.setattr(branding, "BRAND_DIR", tmp_path)
+    (tmp_path / "logo-dark.svg").write_text("<svg/>")
+    (tmp_path / "favicon.png").write_bytes(ico)
+    b = client.get("/api/branding").json()
+    assert b["logo_dark"] == "/static/brand/logo-dark.svg" and b["favicon"] == "/static/brand/favicon.png"
+    assert b["logo"] is None
+    # o que for enviado pelo painel tem prioridade
+    client.post("/api/branding/logo?variant=dark", files={"file": ("l.svg", b"<svg/>", "image/svg+xml")}, headers=root)
+    assert client.get("/api/branding").json()["logo_dark"].startswith("data:")

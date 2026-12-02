@@ -14,6 +14,61 @@ const esc = (v) => String(v ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "
 const isSuper = () => state.user?.role === "superadmin";
 const isAdmin = () => ["superadmin", "admin"].includes(state.user?.role);
 const isSupervisor = () => ["superadmin", "admin", "supervisor"].includes(state.user?.role);
+const ic = (name, cls = "") => `<svg class="icon ${cls}" aria-hidden="true"><use href="#i-${name}"/></svg>`;
+const ROLE_LABEL = { superadmin: "Revendedor", admin: "Administrador", supervisor: "Supervisor", agent: "Agente" };
+
+// ---------------------------------------------------------------- identidade visual
+const BRAND_DEFAULT = {
+  company_name: "UPDOWN Telecom", product_name: "PABX em Nuvem", tagline: "Telefonia em nuvem para o seu negócio",
+  primary_color: "#1650d8", accent_color: "#0fb5ae", sidebar_color: "#0b1530", logo: null, logo_dark: null, favicon: null,
+  support_phone: "", support_email: "", website: "",
+};
+state.branding = { ...BRAND_DEFAULT, ...(JSON.parse(localStorage.getItem("pabx_branding") || "null") || {}) };
+
+function brandMark(variant) {
+  const b = state.branding;
+  const logo = variant === "dark" ? (b.logo_dark || b.logo) : (b.logo || b.logo_dark);
+  if (logo) return `<span class="brand-mark"><img src="${esc(logo)}" alt="${esc(b.company_name)}"></span>`;
+  const symbol = b.favicon ? `<img class="brand-icon" src="${esc(b.favicon)}" alt="">` : `<span class="brand-logo-fallback"><svg viewBox="0 0 24 24"><use href="#i-logo"/></svg></span>`;
+  return `<span class="brand-mark">${symbol}
+    <span class="brand-text"><b>${esc(b.company_name)}</b><span>${esc(b.product_name)}</span></span></span>`;
+}
+
+function applyBranding(b) {
+  state.branding = { ...BRAND_DEFAULT, ...b };
+  b = state.branding;
+  localStorage.setItem("pabx_branding", JSON.stringify({ primary_color: b.primary_color, accent_color: b.accent_color, sidebar_color: b.sidebar_color,
+    company_name: b.company_name, product_name: b.product_name }));
+  const root = document.documentElement.style;
+  root.setProperty("--brand", b.primary_color);
+  root.setProperty("--accent", b.accent_color);
+  root.setProperty("--sidebar-bg", b.sidebar_color);
+  document.title = `${b.company_name} · ${b.product_name || "PABX"}`;
+  $('meta[name="theme-color"]').setAttribute("content", b.sidebar_color);
+  document.querySelectorAll(".brand-slot").forEach((el) => (el.innerHTML = brandMark(el.dataset.variant)));
+  $("#login-headline").textContent = b.tagline || BRAND_DEFAULT.tagline;
+  const contact = [b.support_phone, b.support_email].filter(Boolean).join(" · ");
+  $("#login-support").textContent = contact ? `Suporte: ${contact}` : "";
+  $("#login-foot").textContent = `© ${new Date().getFullYear()} ${b.company_name}`;
+  $("#sidebar-foot").innerHTML = `${esc(b.company_name)}${contact ? `<br>${esc(contact)}` : ""}${b.website ? `<br><a href="${esc(b.website)}" target="_blank" rel="noopener">${esc(b.website.replace(/^https?:\/\//, ""))}</a>` : ""}`;
+  // favicon: ícone da marca; sem ele, o símbolo padrão nas cores da marca (o logo horizontal distorce)
+  const fav = b.favicon || `data:image/svg+xml,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><rect width="24" height="24" rx="6" fill="${b.primary_color}"/><path d="M7 15V5M7 5 3.5 8.5M7 5l3.5 3.5M17 9v10m0 0-3.5-3.5M17 19l3.5-3.5" stroke="#fff" stroke-width="2.2" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>`)}`;
+  $("#favicon").setAttribute("href", fav);
+  $("#apple-icon").setAttribute("href", fav);
+}
+
+async function loadBranding() {
+  try {
+    const res = await fetch("/api/branding");
+    if (res.ok) applyBranding(await res.json());
+  } catch { /* usa o cache */ }
+}
+
+function setTheme(theme) {
+  document.documentElement.setAttribute("data-theme", theme);
+  localStorage.setItem("pabx_theme", theme);
+  $("#theme-btn").innerHTML = ic(theme === "dark" ? "sun" : "moon");
+}
 
 // ---------------------------------------------------------------- API
 function withTenant(path) {
@@ -43,7 +98,7 @@ async function api(method, path, body, { tenant = true, raw = false } = {}) {
 
 function toast(msg, err = false) {
   const t = $("#toast");
-  t.textContent = msg;
+  t.innerHTML = `${ic(err ? "alert" : "check")}<div>${esc(msg)}</div>`;
   t.className = "toast" + (err ? " err" : "");
   clearTimeout(t._timer);
   t._timer = setTimeout(() => t.classList.add("hidden"), err ? 6000 : 3000);
@@ -79,7 +134,7 @@ function logout() {
 const fmtDate = (v) => (v ? new Date(v).toLocaleString("pt-BR") : "");
 const fmtDur = (s) => { s = Number(s) || 0; const m = Math.floor(s / 60); return `${m}:${String(s % 60).padStart(2, "0")}`; };
 const money = (v) => Number(v || 0).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
-const yesNo = (v) => (v ? '<span class="badge ok">sim</span>' : '<span class="badge">não</span>');
+const yesNo = (v) => (v ? `<span class="badge ok">${ic("check", "sm")}Sim</span>` : '<span class="badge">Não</span>');
 const DEST_TYPES = [["", "—"], ["extension", "Ramal"], ["queue", "Fila"], ["ivr", "URA"], ["external", "Número externo"], ["hangup", "Desligar"]];
 const DAYS = [[1, "Seg"], [2, "Ter"], [3, "Qua"], [4, "Qui"], [5, "Sex"], [6, "Sáb"], [7, "Dom"]];
 const DISPOSITION = { ANSWERED: ["Atendida", "ok"], "NO ANSWER": ["Não atendida", "warn"], BUSY: ["Ocupado", "warn"], FAILED: ["Falha", "bad"], CONGESTION: ["Congestionado", "bad"] };
@@ -111,7 +166,7 @@ function fieldHtml(f, value) {
     }
     case "days": {
       const sel = new Set(v || []);
-      return `<label${cls}>${esc(f.label)}<span>${DAYS.map(([d, l]) => `<label class="check" style="display:inline-flex;margin-right:8px"><input type="checkbox" data-day="${f.name}" value="${d}" ${sel.has(d) ? "checked" : ""}>${l}</label>`).join("")}</span>${help}</label>`;
+      return `<div class="full" style="display:flex;flex-direction:column;gap:6px"><span style="font-weight:550;font-size:13px;color:var(--text-2)">${esc(f.label)}</span><div class="days">${DAYS.map(([d, l]) => `<label><input type="checkbox" data-day="${f.name}" value="${d}" ${sel.has(d) ? "checked" : ""}>${l}</label>`).join("")}</div>${help}</div>`;
     }
     case "list":
       return fieldHtml({ ...f, type: "text" }, Array.isArray(v) ? v.join(" ") : v);
@@ -161,12 +216,23 @@ function formModal(title, fields, values, onSubmit, extraHtml = "") {
   });
 }
 
-function table(columns, rows, actions) {
-  if (!rows.length) return '<div class="card muted">Nenhum registro.</div>';
-  return `<div class="table-wrap"><table><thead><tr>${columns.map((c) => `<th>${esc(c.label)}</th>`).join("")}${actions ? "<th></th>" : ""}</tr></thead><tbody>${rows
-    .map((r, i) => `<tr>${columns.map((c) => `<td>${c.render ? c.render(r) : esc(r[c.key])}</td>`).join("")}${actions ? `<td class="actions">${actions(r, i)}</td>` : ""}</tr>`)
+function emptyState(title = "Nenhum registro", text = "") {
+  return `<div class="card empty">${ic("inbox")}<b>${esc(title)}</b>${text ? `<span>${esc(text)}</span>` : ""}</div>`;
+}
+
+function table(columns, rows, actions, empty) {
+  if (!rows.length) return emptyState(...(empty || []));
+  const cls = (c) => (c.num ? ' class="num"' : "");
+  return `<div class="table-wrap"><table><thead><tr>${columns.map((c) => `<th${cls(c)}>${esc(c.label)}</th>`).join("")}${actions ? "<th></th>" : ""}</tr></thead><tbody>${rows
+    .map((r, i) => {
+      const act = actions ? actions(r, i) : "";
+      return `<tr>${columns.map((c) => `<td data-label="${esc(c.label)}"${cls(c)}><div class="td-v">${c.render ? c.render(r) : esc(r[c.key] ?? "")}</div></td>`).join("")}${actions ? `<td class="actions">${act}</td>` : ""}</tr>`;
+    })
     .join("")}</tbody></table></div>`;
 }
+
+const editBtns = (id) => `<button class="btn small" data-edit="${id}">${ic("edit", "sm")}Editar</button><button class="btn small danger" data-del="${id}" aria-label="Excluir">${ic("trash", "sm")}</button>`;
+const pageHead = (title, sub = "", actions = "") => `<div class="page-head"><div><h2>${title}</h2>${sub ? `<div class="sub">${sub}</div>` : ""}</div><div class="actions">${actions}</div></div>`;
 
 // ---------------------------------------------------------------- cache de opções
 const cache = {};
@@ -186,13 +252,13 @@ function needTenant() {
 }
 
 // ---------------------------------------------------------------- CRUD genérico
-function crudPage({ title, path, columns, fields, defaults = {}, beforeSave, canEdit = isAdmin, extraActions, headerExtra }) {
+function crudPage({ title, sub = "", path, columns, fields, defaults = {}, beforeSave, canEdit = isAdmin, extraActions, headerExtra, empty }) {
   return async (el) => {
     await loadOptions();
     const rows = await api("GET", path);
     const f = typeof fields === "function" ? fields() : fields;
-    el.innerHTML = `<div class="page-head"><h2>${title}</h2><div>${headerExtra ? headerExtra() : ""}${canEdit() ? '<button class="btn primary" data-new>+ Novo</button>' : ""}</div></div>${table(columns, rows, (r) =>
-      `${extraActions ? extraActions(r) : ""}${canEdit() ? `<button class="btn small" data-edit="${r.id}">Editar</button><button class="btn small danger" data-del="${r.id}">Excluir</button>` : ""}`)}`;
+    el.innerHTML = pageHead(title, sub || `${rows.length} registro(s)`, `${headerExtra ? headerExtra() : ""}${canEdit() ? `<button class="btn primary" data-new>${ic("plus")}Novo</button>` : ""}`) +
+      table(columns, rows, (r) => `${extraActions ? extraActions(r) : ""}${canEdit() ? editBtns(r.id) : ""}`, empty);
     const reload = () => render();
     const save = async (data, id) => {
       if (beforeSave) data = beforeSave(data, rows.find((r) => r.id === id));
@@ -228,45 +294,78 @@ pages.dashboard = async (el) => {
   const d = await api("GET", "/dashboard");
   const t = d.today;
   const max = Math.max(1, ...t.by_hour);
+  const nowH = new Date().getHours();
+  const dirs = [["inbound", "Entrada"], ["outbound", "Saída"], ["internal", "Internas"], ["dialer", "Discador"]];
+  const dirMax = Math.max(1, ...dirs.map(([k]) => t.by_direction[k] || 0));
+  const disp = [["ANSWERED", "Atendidas", "ok", "check"], ["NO ANSWER", "Não atendidas", "warn", "clock"], ["BUSY", "Ocupado", "serious", "alert"], ["FAILED", "Falhas", "bad", "x"]];
+  const answeredPct = t.total ? Math.round((t.answered / t.total) * 100) : 0;
+  const eps = d.live.endpoints || [];
+  const online = eps.filter((e) => e.type === "ramal" && e.state && !["UNAVAILABLE", "INVALID"].includes(e.state)).length;
   el.innerHTML = `
-    <div class="page-head"><h2>Visão geral - hoje</h2><span class="muted">atualiza a cada 10s</span></div>
+    ${pageHead("Visão geral", `Hoje, ${new Date().toLocaleDateString("pt-BR", { weekday: "long", day: "numeric", month: "long" })} · atualiza a cada 10s`,
+      `<a class="btn" href="#/calls">${ic("list")}Ver chamadas</a><a class="btn primary" href="#/live">${ic("pulse")}Ao vivo</a>`)}
     <div class="stats">
-      ${stat("Chamadas", t.total)}${stat("Atendidas", t.answered)}${stat("Entrada", t.by_direction.inbound || 0)}
-      ${stat("Saída", t.by_direction.outbound || 0)}${stat("Discador", t.by_direction.dialer || 0)}
-      ${stat("Tempo falado", fmtDur(t.talk_seconds))}${stat("TMA", fmtDur(t.avg_talk_seconds))}
-      ${stat("Em curso agora", d.live.channels.length)}
+      ${stat("Chamadas hoje", t.total, "phone")}
+      ${stat(`Atendidas (${answeredPct}%)`, t.answered, "check", "good")}
+      ${stat("Em curso agora", d.live.channels.length, "pulse", "accent")}
+      ${stat("Ramais online", `${online}/${eps.filter((e) => e.type === "ramal").length}`, "users")}
+      ${stat("Tempo falado", fmtDur(t.talk_seconds), "clock")}
+      ${stat("TMA", fmtDur(t.avg_talk_seconds), "headset", "accent")}
     </div>
     <div class="grid-2">
-      <div class="card"><h3>Chamadas por hora</h3>
-        <div class="bars">${t.by_hour.map((n, h) => `<div style="height:${(n / max) * 100}%" data-tip="${h}h: ${n}"></div>`).join("")}</div>
-        <div class="bars-axis">${t.by_hour.map((_, h) => `<span>${h % 3 === 0 ? h : ""}</span>`).join("")}</div>
+      <div class="card">
+        <div class="card-head"><div><h3>Chamadas por hora</h3><div class="sub">Total de ligações iniciadas em cada hora do dia</div></div></div>
+        <div class="chart" role="img" aria-label="Chamadas por hora">
+          <div class="bars">${t.by_hour.map((n, h) => `<div class="col" data-tip="${h}h · ${n} chamada(s)"><span style="height:${(n / max) * 100}%;${h > nowH ? "opacity:.35" : ""}"></span></div>`).join("")}</div>
+          <div class="bars-axis">${t.by_hour.map((_, h) => `<span>${h % 3 === 0 ? h + "h" : ""}</span>`).join("")}</div>
+        </div>
       </div>
-      <div class="card"><h3>Ramais e troncos</h3>
-        ${d.live.connected ? `<div class="ext-grid">${d.live.endpoints.map((e) => `<div class="ext ${esc(e.state)}" title="${esc(e.state)}">${e.type === "tronco" ? "☎ " : ""}${esc(e.name)}</div>`).join("") || '<span class="muted">Nenhum</span>'}</div>` : '<span class="badge bad">Asterisk desconectado</span>'}
-        ${d.running_campaigns.length ? `<h3 style="margin-top:16px">Campanhas em execução</h3>${d.running_campaigns.map((c) => `<div>${esc(c.name)} — <b>${c.active_calls}</b> chamadas ativas</div>`).join("")}` : ""}
+      <div class="card">
+        <div class="card-head"><h3>Por tipo</h3></div>
+        <div class="hbars">${dirs.map(([k, l]) => { const v = t.by_direction[k] || 0; return `<div class="hbar"><span>${l}</span><div class="track"><div class="fill" style="width:${(v / dirMax) * 100}%"></div></div><span class="val">${v}</span></div>`; }).join("")}</div>
+        <h4>Resultado</h4>
+        <div class="status-list">${disp.map(([k, l, c, i]) => `<div class="status-row"><span class="badge ${c}">${ic(i, "sm")}${l}</span><b>${t.by_disposition[k] || 0}</b></div>`).join("")}</div>
       </div>
     </div>
-    <div class="card" style="margin-top:16px"><h3>Chamadas em curso</h3>${liveTable(d.live.channels)}</div>`;
+    <div class="grid-2" style="margin-top:16px">
+      <div class="card">
+        <div class="card-head"><div><h3>Chamadas em curso</h3><div class="sub">${d.live.channels.length} canal(is) ativo(s)</div></div></div>
+        ${liveTable(d.live.channels)}
+      </div>
+      <div class="card">
+        <div class="card-head"><h3>Ramais e troncos</h3>${d.live.connected ? "" : `<span class="badge bad">${ic("alert", "sm")}Central offline</span>`}</div>
+        ${eps.length ? `<div class="ext-grid">${eps.map(extTile).join("")}</div>${presenceLegend()}` : emptyState("Nenhum ramal", "Cadastre ramais em Configuração › Ramais")}
+        ${d.running_campaigns.length ? `<h4>Campanhas em execução</h4><div class="status-list">${d.running_campaigns.map((c) => `<div class="status-row"><span>${ic("target", "sm")} ${esc(c.name)}</span><b>${c.active_calls} ativa(s)</b></div>`).join("")}</div>` : ""}
+      </div>
+    </div>`;
   bindLive(el);
   scheduleRefresh(10000);
 };
 
-function stat(label, value) {
-  return `<div class="card stat"><div class="value">${esc(value)}</div><div class="label">${esc(label)}</div></div>`;
+const EXT_STATE = { NOT_INUSE: "Livre", INUSE: "Em uso", BUSY: "Ocupado", RINGING: "Tocando", RINGINUSE: "Tocando", ONHOLD: "Em espera", UNAVAILABLE: "Offline", INVALID: "Offline" };
+function extTile(e) {
+  return `<div class="ext ${esc(e.state)}" title="${esc(e.endpoint)}"><span class="led"></span><span style="min-width:0"><span class="name">${e.type === "tronco" ? "Tronco " + esc(e.name.split("_").pop()) : esc(e.name)}</span><span class="st">${esc(EXT_STATE[e.state] || e.state || "")}</span></span></div>`;
+}
+const presenceLegend = () => `<div class="legend"><span><i style="background:var(--good)"></i>Livre</span><span><i style="background:var(--warn)"></i>Em uso / tocando</span><span><i style="background:var(--muted)"></i>Offline</span></div>`;
+
+function stat(label, value, icon = "chart", tone = "") {
+  return `<div class="card stat"><div class="chip ${tone}">${ic(icon)}</div><div><div class="value">${esc(value)}</div><div class="label">${esc(label)}</div></div></div>`;
 }
 
+const CHAN_STATE = { Up: ["Em conversa", "ok"], Ring: ["Chamando", "warn"], Ringing: ["Tocando", "warn"], Down: ["Encerrando", ""], Busy: ["Ocupado", "serious"] };
+const APP_LABEL = { Dial: "Ligação", Queue: "Na fila", BackGround: "Na URA", WaitExten: "Na URA", Playback: "Ouvindo mensagem", MixMonitor: "Gravando", AppDial: "Ligação", ChanSpy: "Monitoria", Echo: "Teste de eco" };
 function liveTable(channels) {
   return table(
     [
-      { label: "Canal", render: (c) => esc(c.channel) },
-      { label: "De", render: (c) => esc(c.callerid) },
+      { label: "De", render: (c) => `<div class="cell-title">${esc(c.callerid || "—")}</div><div class="cell-sub">${esc((c.channel || "").replace(/^PJSIP\//, "").replace(/-[0-9a-f]+$/, ""))}</div>` },
       { label: "Para", render: (c) => esc(c.connected || c.exten) },
-      { label: "Estado", render: (c) => `<span class="badge">${esc(c.state)}</span>` },
-      { label: "Aplicação", render: (c) => esc(c.application) },
-      { label: "Duração", render: (c) => esc(c.duration) },
+      { label: "Situação", render: (c) => { const [l, k] = CHAN_STATE[c.state] || [c.state, ""]; return `<span class="badge ${k}"><span class="dot"></span>${esc(l)}</span>`; } },
+      { label: "Etapa", render: (c) => esc(APP_LABEL[c.application] || c.application) },
+      { label: "Duração", num: true, render: (c) => esc(c.duration) },
     ],
     channels,
-    isSupervisor() ? (c) => `<button class="btn small" data-spy="${esc(c.channel)}">Escutar</button><button class="btn small danger" data-hangup="${esc(c.channel)}">Desligar</button>` : null,
+    isSupervisor() ? (c) => `<button class="btn small" data-spy="${esc(c.channel)}">${ic("ear", "sm")}Escutar</button><button class="btn small danger" data-hangup="${esc(c.channel)}">${ic("hangup", "sm")}Desligar</button>` : null,
+    ["Nenhuma chamada em curso", "As ligações ativas aparecem aqui em tempo real."],
   );
 }
 
@@ -290,10 +389,10 @@ function bindLive(el) {
 
 pages.live = async (el) => {
   const d = await api("GET", "/live");
-  el.innerHTML = `<div class="page-head"><h2>Ao vivo</h2><button class="btn primary" data-c2c>Click-to-call</button></div>
-    ${d.connected ? "" : '<p class="badge bad">Asterisk desconectado</p>'}
-    <div class="card" style="margin-bottom:16px"><h3>Status dos ramais</h3><div class="ext-grid">${d.endpoints.map((e) => `<div class="ext ${esc(e.state)}" title="${esc(e.state)}">${e.type === "tronco" ? "☎ " : ""}${esc(e.name)} <span class="muted">${esc(e.state)}</span></div>`).join("")}</div></div>
-    <div class="card"><h3>Chamadas em curso</h3>${liveTable(d.channels)}</div>`;
+  el.innerHTML = `${pageHead("Ao vivo", "Atualiza a cada 5 segundos", `<button class="btn primary" data-c2c>${ic("phone")}Ligar (click-to-call)</button>`)}
+    ${d.connected ? "" : `<div class="card" style="margin-bottom:16px"><span class="badge bad">${ic("alert", "sm")}Central telefônica desconectada</span></div>`}
+    <div class="card" style="margin-bottom:16px"><div class="card-head"><h3>Chamadas em curso</h3><span class="badge brand">${d.channels.length} ativa(s)</span></div>${liveTable(d.channels)}</div>
+    <div class="card"><div class="card-head"><h3>Ramais e troncos</h3></div>${d.endpoints.length ? `<div class="ext-grid">${d.endpoints.map(extTile).join("")}</div>${presenceLegend()}` : emptyState("Nenhum ramal cadastrado")}</div>`;
   bindLive(el);
   $("[data-c2c]", el).onclick = () => formModal("Click-to-call", [
     { name: "extension", label: "Ramal de origem", required: true },
@@ -304,16 +403,16 @@ pages.live = async (el) => {
 
 pages.reseller = async (el) => {
   const d = await api("GET", "/reseller/summary", undefined, { tenant: false });
-  el.innerHTML = `<div class="page-head"><h2>Revenda - visão geral</h2></div>
-    <div class="stats">${stat("Empresas", d.total_tenants)}${stat("Ativas", d.active_tenants)}${stat("Ramais", d.total_extensions)}${stat("Receita mensal", money(d.monthly_revenue))}</div>
+  el.innerHTML = `${pageHead("Painel da revenda", "Selecione uma empresa em “Gerenciar” ou no topo para administrar ramais, troncos e discador.",
+      `<a class="btn primary" href="#/tenants">${ic("plus")}Nova empresa</a>`)}
+    <div class="stats">${stat("Empresas", d.total_tenants, "building")}${stat("Empresas ativas", d.active_tenants, "check", "good")}${stat("Ramais vendidos", d.total_extensions, "phone", "accent")}${stat("Receita mensal", money(d.monthly_revenue), "money")}</div>
     ${table([
-      { label: "Empresa", render: (r) => `<b>${esc(r.name)}</b> <span class="muted">${esc(r.slug)}</span>` },
-      { label: "Status", render: (r) => (r.active ? '<span class="badge ok">ativa</span>' : '<span class="badge bad">suspensa</span>') },
+      { label: "Empresa", render: (r) => `<div class="cell-title">${esc(r.name)}</div><div class="cell-sub">${esc(r.slug)}</div>` },
+      { label: "Status", render: tenantBadge },
       { label: "Ramais", render: (r) => `${r.extensions}/${r.max_extensions}` },
-      { label: "Troncos", key: "trunks" }, { label: "Chamadas", key: "calls" }, { label: "Campanhas", key: "campaigns" },
-      { label: "Mensalidade", render: (r) => money(r.monthly_price) },
-    ], d.tenants, (r) => `<button class="btn small" data-open="${r.id}">Gerenciar</button>`)}
-    <p class="muted">Selecione uma empresa no topo (ou em "Gerenciar") para administrar ramais, troncos e discador.</p>`;
+      { label: "Troncos", key: "trunks", num: true }, { label: "Chamadas", key: "calls", num: true }, { label: "Campanhas", key: "campaigns", num: true },
+      { label: "Mensalidade", num: true, render: (r) => money(r.monthly_price) },
+    ], d.tenants, (r) => `<button class="btn small primary" data-open="${r.id}">Gerenciar</button>`, ["Nenhuma empresa ainda", "Cadastre o primeiro cliente da revenda em Empresas."])}`;
   el.querySelectorAll("[data-open]").forEach((b) => (b.onclick = () => selectTenant(Number(b.dataset.open))));
 };
 
@@ -336,15 +435,17 @@ const tenantFields = (creating) => [
   ] : []),
 ];
 
+const tenantBadge = (r) => (r.active ? `<span class="badge ok"><span class="dot"></span>Ativa</span>` : `<span class="badge bad"><span class="dot"></span>Suspensa</span>`);
+
 pages.tenants = async (el) => {
   const rows = await api("GET", "/tenants", undefined, { tenant: false });
-  el.innerHTML = `<div class="page-head"><h2>Empresas (clientes da revenda)</h2><button class="btn primary" data-new>+ Nova empresa</button></div>
+  el.innerHTML = `${pageHead("Empresas", `${rows.length} cliente(s) da revenda`, `<button class="btn primary" data-new>${ic("plus")}Nova empresa</button>`)}
     ${table([
-      { label: "Empresa", render: (r) => `<b>${esc(r.name)}</b>` }, { label: "Identificador", key: "slug" },
+      { label: "Empresa", render: (r) => `<div class="cell-title">${esc(r.name)}</div><div class="cell-sub">${esc(r.document || "")}</div>` }, { label: "Identificador", render: (r) => `<code>${esc(r.slug)}</code>` },
       { label: "Plano", render: (r) => `${r.max_extensions} ramais · ${r.max_channels} canais · ${r.max_dialer_channels} discador` },
-      { label: "Mensalidade", render: (r) => money(r.monthly_price) },
-      { label: "Status", render: (r) => (r.active ? '<span class="badge ok">ativa</span>' : '<span class="badge bad">suspensa</span>') },
-    ], rows, (r) => `<button class="btn small" data-open="${r.id}">Gerenciar</button><button class="btn small" data-edit="${r.id}">Editar</button><button class="btn small danger" data-del="${r.id}">Excluir</button>`)}`;
+      { label: "Mensalidade", num: true, render: (r) => money(r.monthly_price) },
+      { label: "Status", render: tenantBadge },
+    ], rows, (r) => `<button class="btn small primary" data-open="${r.id}">Gerenciar</button>${editBtns(r.id)}`, ["Nenhuma empresa cadastrada", "Clique em “Nova empresa” para começar."])}`;
   $("[data-new]", el).onclick = () => formModal("Nova empresa", tenantFields(true), {}, async (d) => {
     await api("POST", "/tenants", d, { tenant: false });
     toast("Empresa criada");
@@ -371,10 +472,10 @@ pages.tenants = async (el) => {
 
 pages.extensions = async (el) => {
   const page = crudPage({
-    title: "Ramais",
+    title: "Ramais", sub: "Telefones IP, softphones e WebRTC da empresa",
     path: "/extensions",
     columns: [
-      { label: "Ramal", render: (r) => `<b>${esc(r.number)}</b>` }, { label: "Nome", key: "name" },
+      { label: "Ramal", render: (r) => `<div class="cell-title">${esc(r.number)}</div><div class="cell-sub">${esc(r.name)}</div>` },
       { label: "Usuário SIP", render: (r) => `<code>${esc(r.sip_username)}</code>` },
       { label: "Grava", render: (r) => yesNo(r.record_calls) }, { label: "Externas", render: (r) => yesNo(r.allow_external) },
       { label: "Ativo", render: (r) => yesNo(r.active) },
@@ -392,14 +493,17 @@ pages.extensions = async (el) => {
       { name: "active", label: "Ativo", type: "checkbox", default: true },
     ],
     beforeSave: (d) => { if (!d.secret) delete d.secret; return d; },
-    extraActions: (r) => `<button class="btn small" data-prov="${r.id}">Configurar aparelho</button>`,
-    headerExtra: () => (isAdmin() ? '<button class="btn" data-bulk>Criar em lote</button> ' : ""),
+    extraActions: (r) => `<button class="btn small" data-prov="${r.id}">${ic("key", "sm")}Dados SIP</button>`,
+    headerExtra: () => (isAdmin() ? `<button class="btn" data-bulk>${ic("grid")}Criar em lote</button>` : ""),
   });
   await page(el);
   el.querySelectorAll("[data-prov]").forEach((b) => (b.onclick = () => guard(async () => {
     const p = await api("GET", `/extensions/${b.dataset.prov}/provisioning`);
-    openModal(`Ramal ${p.ramal} - ${p.nome}`, `<p>Use estes dados no telefone IP ou softphone (Zoiper, MicroSIP, Linphone...):</p>
-      <pre>Servidor / domínio: ${esc(p.servidor)}\nPorta: ${p.porta} (${p.transporte})\nUsuário: ${esc(p.usuario)}\nUsuário de autenticação: ${esc(p.usuario)}\nSenha: ${esc(p.senha)}</pre>`);
+    openModal(`Ramal ${p.ramal} · ${p.nome}`, `<p class="muted" style="margin-top:0">Use estes dados no telefone IP ou softphone (Zoiper, MicroSIP, Linphone…):</p>
+      <dl class="kv"><dt>Servidor / domínio</dt><dd>${esc(p.servidor)}</dd><dt>Porta</dt><dd>${p.porta} (${p.transporte})</dd><dt>Usuário</dt><dd>${esc(p.usuario)}</dd><dt>Usuário de autenticação</dt><dd>${esc(p.usuario)}</dd><dt>Senha</dt><dd>${esc(p.senha)}</dd></dl>
+      <div class="form-actions"><button class="btn primary" data-copy>${ic("check")}Copiar dados</button></div>`, (body) => {
+      $("[data-copy]", body).onclick = () => navigator.clipboard?.writeText(`Servidor: ${p.servidor}\nPorta: ${p.porta}\nUsuário: ${p.usuario}\nSenha: ${p.senha}`).then(() => toast("Dados copiados"));
+    });
   })));
   const bulk = $("[data-bulk]", el);
   if (bulk) bulk.onclick = () => formModal("Criar ramais em lote", [
@@ -413,7 +517,7 @@ pages.extensions = async (el) => {
 };
 
 pages.trunks = crudPage({
-  title: "Troncos SIP (operadoras)",
+  title: "Troncos SIP", sub: "Linhas das operadoras (registro ou por IP), com failover nas rotas de saída",
   path: "/trunks",
   columns: [
     { label: "Nome", render: (r) => `<b>${esc(r.name)}</b>` }, { label: "Host", render: (r) => `${esc(r.host)}:${r.port}` },
@@ -440,7 +544,7 @@ pages.trunks = crudPage({
 });
 
 pages.inbound = crudPage({
-  title: "Rotas de entrada (DIDs)",
+  title: "Rotas de entrada", sub: "Para onde vai cada número (DID) recebido, com horário de atendimento",
   path: "/inbound-routes",
   columns: [
     { label: "Nome", key: "name" }, { label: "DID", render: (r) => `<b>${esc(r.did)}</b>` },
@@ -467,7 +571,7 @@ pages.inbound = crudPage({
 });
 
 pages.outbound = crudPage({
-  title: "Rotas de saída",
+  title: "Rotas de saída", sub: "Padrões de discagem e a ordem dos troncos (failover)",
   path: "/outbound-routes",
   columns: [
     { label: "Nome", key: "name" }, { label: "Padrões", render: (r) => r.patterns.map((p) => `<code>${esc(p)}</code>`).join(" ") },
@@ -486,7 +590,7 @@ pages.outbound = crudPage({
   defaults: { patterns: ["_0XXXXXXXXX.", "_XXXXXXXXXX."] },
 });
 pages.queues = crudPage({
-  title: "Filas de atendimento",
+  title: "Filas de atendimento", sub: "Distribuição de chamadas entre os agentes",
   path: "/queues",
   columns: [
     { label: "Número", render: (r) => `<b>${esc(r.number)}</b>` }, { label: "Nome", key: "name" }, { label: "Estratégia", key: "strategy" },
@@ -518,11 +622,11 @@ pages.ivrs = async (el) => {
     ...destFields("timeout_dest", "Sem resposta"),
     { name: "active", label: "Ativa", type: "checkbox", default: true },
   ];
-  el.innerHTML = `<div class="page-head"><h2>URAs (atendimento automático)</h2>${isAdmin() ? '<button class="btn primary" data-new>+ Nova</button>' : ""}</div>
+  el.innerHTML = `${pageHead("URAs", "Atendimento automático com menu de teclas", isAdmin() ? `<button class="btn primary" data-new>${ic("plus")}Nova URA</button>` : "")}
     ${table([
       { label: "Número", render: (r) => `<b>${esc(r.number)}</b>` }, { label: "Nome", key: "name" },
       { label: "Opções", render: (r) => r.options.map((o) => `${esc(o.digit)}→${destLabel(o.dest_type, o.dest_value)}`).join(" · ") },
-    ], rows, (r) => (isAdmin() ? `<button class="btn small" data-edit="${r.id}">Editar</button><button class="btn small danger" data-del="${r.id}">Excluir</button>` : ""))}`;
+    ], rows, (r) => (isAdmin() ? editBtns(r.id) : ""))}`;
   const open = (row) => {
     formModal(row ? "Editar URA" : "Nova URA", fields, row || {}, async (d, form) => {
       d.options = [...form.querySelectorAll(".option-row")].map((r) => Object.fromEntries([...r.querySelectorAll("[data-k]")].map((i) => [i.dataset.k, i.value || null]))).filter((o) => o.digit);
@@ -547,12 +651,12 @@ pages.ivrs = async (el) => {
 pages.audios = async (el) => {
   const rows = await api("GET", "/audios");
   const q = isSuper() ? `&tenant_id=${state.tenantId}` : "";
-  el.innerHTML = `<div class="page-head"><h2>Áudios (URA, filas, discador)</h2></div>
-    ${isAdmin() ? `<form class="card filters" data-upload><label>Nome<input name="name" required></label><label>Arquivo (wav, mp3, ogg, gsm)<input name="file" type="file" accept=".wav,.mp3,.ogg,.gsm" required></label><button class="btn primary">Enviar</button></form>` : ""}
+  el.innerHTML = `${pageHead("Áudios", "Mensagens usadas nas URAs, filas e no discador (convertidas automaticamente)")}
+    ${isAdmin() ? `<form class="card filters" data-upload><label>Nome<input name="name" required></label><label>Arquivo (wav, mp3, ogg, gsm)<input name="file" type="file" accept=".wav,.mp3,.ogg,.gsm" required></label><button class="btn primary">${ic("upload")}Enviar</button></form>` : ""}
     ${table([
       { label: "Nome", key: "name" }, { label: "Enviado em", render: (r) => fmtDate(r.created_at) },
       { label: "Ouvir", render: (r) => `<audio controls preload="none" src="/api/audios/${r.id}/file?token=${encodeURIComponent(state.token)}${q}"></audio>` },
-    ], rows, (r) => (isAdmin() ? `<button class="btn small danger" data-del="${r.id}">Excluir</button>` : ""))}`;
+    ], rows, (r) => (isAdmin() ? `<button class="btn small danger" data-del="${r.id}">${ic("trash", "sm")}Excluir</button>` : ""))}`;
   const form = $("[data-upload]", el);
   if (form) form.onsubmit = (ev) => guard(async () => {
     ev.preventDefault();
@@ -576,16 +680,15 @@ pages.calls = async (el) => {
   const data = await api("GET", `/calls?${qs}&page=${cdrState.page}&page_size=50`);
   const tq = isSuper() ? `&tenant_id=${state.tenantId}` : "";
   const pages_ = Math.max(1, Math.ceil(data.total / 50));
-  el.innerHTML = `<div class="page-head"><h2>Registro de chamadas</h2><button class="btn" data-export>Exportar CSV</button></div>
+  el.innerHTML = `${pageHead("Registro de chamadas", `${data.total} chamada(s) no período`, `<button class="btn" data-export>${ic("download")}Exportar CSV</button>`)}
     <form class="filters card" data-filters>
       <label>De<input type="date" name="start_date" value="${esc(f.start_date || "")}"></label>
       <label>Até<input type="date" name="end_date" value="${esc(f.end_date || "")}"></label>
       <label>Número<input name="number" value="${esc(f.number || "")}" placeholder="origem ou destino"></label>
       <label>Tipo<select name="direction"><option value="">Todos</option>${Object.entries(DIRECTION).map(([k, l]) => `<option value="${k}" ${f.direction === k ? "selected" : ""}>${l}</option>`).join("")}</select></label>
       <label>Status<select name="disposition"><option value="">Todos</option>${Object.entries(DISPOSITION).map(([k, [l]]) => `<option value="${k}" ${f.disposition === k ? "selected" : ""}>${l}</option>`).join("")}</select></label>
-      <button class="btn primary">Filtrar</button>
+      <button class="btn primary">${ic("search")}Filtrar</button>
     </form>
-    <p class="muted">${data.total} chamada(s)</p>
     ${table([
       { label: "Data", render: (r) => fmtDate(r.start) },
       { label: "Tipo", render: (r) => esc(DIRECTION[r.direction] || r.direction) },
@@ -638,7 +741,7 @@ function flowEditorHtml(flow) {
       <label>Áudio p/ caixa postal (AMD)${aud("machine_audio_id", flow.machine_audio_id)}</label>
     </div>
     <h4>Teclas</h4>
-    <div class="option-row muted"><span>Tecla</span><span>Ação</span><span>Destino</span><span>Áudio</span><span>Resultado</span><span></span></div>
+    <div class="option-row head"><span>Tecla</span><span>Ação</span><span>Destino</span><span>Áudio</span><span>Resultado</span><span></span></div>
     <div data-flowopts>${(flow.options || [
       { digit: "1", action: "transfer", dest_value: "600", result: "transferred" },
       { digit: "2", action: "hangup", result: "paid_claimed" },
@@ -706,8 +809,8 @@ function openCampaign(row) {
 pages.campaigns = async (el) => {
   await loadOptions();
   const rows = await api("GET", "/campaigns");
-  const statusBadge = (s) => ({ running: '<span class="badge ok">em execução</span>', paused: '<span class="badge warn">pausada</span>', finished: '<span class="badge">finalizada</span>', draft: '<span class="badge">rascunho</span>' }[s] || s);
-  el.innerHTML = `<div class="page-head"><h2>Discador - campanhas de cobrança</h2>${isSupervisor() ? '<button class="btn primary" data-new>+ Nova campanha</button>' : ""}</div>
+  const statusBadge = (s) => ({ running: '<span class="badge ok"><span class="dot"></span>Em execução</span>', paused: '<span class="badge warn"><span class="dot"></span>Pausada</span>', finished: '<span class="badge"><span class="dot"></span>Finalizada</span>', draft: '<span class="badge"><span class="dot"></span>Rascunho</span>' }[s] || s);
+  el.innerHTML = `${pageHead("Discador de cobrança", "Campanhas automáticas para clientes inadimplentes (IXC Provedor)", isSupervisor() ? `<button class="btn primary" data-new>${ic("plus")}Nova campanha</button>` : "")}
     ${table([
       { label: "Campanha", render: (r) => `<b>${esc(r.name)}</b><br><span class="muted">${r.source === "ixc" ? "IXC" : "manual"} · ${r.schedule_start}-${r.schedule_end}</span>` },
       { label: "Status", render: (r) => statusBadge(r.status) },
@@ -718,12 +821,11 @@ pages.campaigns = async (el) => {
       { label: "Pagos", render: (r) => r.stats.paid || 0 },
       { label: "Ativas", render: (r) => r.stats.active_calls },
     ], rows, (r) => (isSupervisor() ? `
-      ${r.status === "running" ? `<button class="btn small" data-act="pause" data-id="${r.id}">Pausar</button>` : `<button class="btn small primary" data-act="start" data-id="${r.id}">Iniciar</button>`}
-      ${r.source === "ixc" ? `<button class="btn small" data-sync="${r.id}">Importar do IXC</button>` : ""}
-      <button class="btn small" data-contacts="${r.id}">Contatos</button>
-      <button class="btn small" data-edit="${r.id}">Editar</button>
-      <button class="btn small" data-act="reset" data-id="${r.id}">Reiniciar</button>
-      <button class="btn small danger" data-del="${r.id}">Excluir</button>` : `<button class="btn small" data-contacts="${r.id}">Contatos</button>`))}`;
+      ${r.status === "running" ? `<button class="btn small" data-act="pause" data-id="${r.id}">${ic("pause", "sm")}Pausar</button>` : `<button class="btn small primary" data-act="start" data-id="${r.id}">${ic("play", "sm")}Iniciar</button>`}
+      ${r.source === "ixc" ? `<button class="btn small" data-sync="${r.id}">${ic("refresh", "sm")}Importar IXC</button>` : ""}
+      <button class="btn small" data-contacts="${r.id}">${ic("users", "sm")}Contatos</button>
+      <button class="btn small" data-act="reset" data-id="${r.id}" title="Reabrir contatos não finalizados">${ic("refresh", "sm")}Reiniciar</button>
+      ${editBtns(r.id)}` : `<button class="btn small" data-contacts="${r.id}">Contatos</button>`))}`;
   $("[data-new]", el) && ($("[data-new]", el).onclick = () => openCampaign(null));
   el.querySelectorAll("[data-edit]").forEach((b) => (b.onclick = () => openCampaign(rows.find((r) => r.id === Number(b.dataset.edit)))));
   el.querySelectorAll("[data-act]").forEach((b) => (b.onclick = () => guard(async () => {
@@ -783,7 +885,7 @@ pages.ixc = async (el) => {
     { name: "verify_ssl", label: "Verificar certificado SSL", type: "checkbox", default: true },
     { name: "active", label: "Ativa", type: "checkbox", default: true },
   ];
-  el.innerHTML = `<div class="page-head"><h2>Integração IXC Provedor</h2></div>
+  el.innerHTML = `${pageHead("Integração IXC Provedor", "Fonte dos clientes inadimplentes para o discador")}
     <div class="card"><p class="muted">O discador busca no IXC os títulos em aberto (fn_areceber) vencidos e os telefones dos clientes para montar as campanhas de cobrança. Crie um usuário de API no IXC com permissão de leitura em <b>Clientes</b> e <b>Contas a receber</b>.</p>
     <form data-ixc><div class="form-grid">${fields.map((f) => fieldHtml(f, integ?.[f.name])).join("")}</div>
     <div class="form-actions"><button type="button" class="btn" data-test ${integ ? "" : "disabled"}>Testar conexão</button><button type="button" class="btn" data-preview ${integ ? "" : "disabled"}>Ver inadimplentes</button><button class="btn primary">Salvar</button></div></form>
@@ -827,12 +929,12 @@ pages.users = async (el) => {
     { name: "extension_id", label: "Ramal do usuário", type: "select", numeric: true, options: () => [["", "—"], ...extOptions()] },
     { name: "active", label: "Ativo", type: "checkbox", default: true },
   ];
-  el.innerHTML = `<div class="page-head"><h2>Usuários do painel</h2><button class="btn primary" data-new>+ Novo</button></div>
+  el.innerHTML = `${pageHead("Usuários do painel", "Quem acessa o painel e com qual perfil", `<button class="btn primary" data-new>${ic("plus")}Novo usuário</button>`)}
     ${table([
       { label: "Nome", key: "name" }, { label: "E-mail", key: "email" },
       { label: "Perfil", render: (r) => esc(Object.fromEntries(roles)[r.role] || r.role) },
       { label: "Ativo", render: (r) => yesNo(r.active) },
-    ], rows, (r) => `<button class="btn small" data-edit="${r.id}">Editar</button><button class="btn small danger" data-del="${r.id}">Excluir</button>`)}`;
+    ], rows, (r) => editBtns(r.id))}`;
   const save = async (d, id) => {
     d.tenant_id = d.role === "superadmin" ? null : (isSuper() ? state.tenantId : state.user.tenant_id);
     if (!d.password) delete d.password;
@@ -854,9 +956,9 @@ pages.users = async (el) => {
 
 pages.system = async (el) => {
   const s = await api("GET", "/system/status", undefined, { tenant: false });
-  el.innerHTML = `<div class="page-head"><h2>Sistema</h2><button class="btn primary" data-apply>Reaplicar configuração</button></div>
-    <div class="stats">${stat("Asterisk", s.asterisk_connected ? "conectado" : "desconectado")}${stat("Discador - chamadas ativas", s.dialer_active_calls)}${stat("Servidor SIP", `${s.sip_host}:${s.sip_port}`)}</div>
-    <div class="filters">${["registrations", "contacts", "channels", "version"].map((w) => `<button class="btn" data-info="${w}">${w}</button>`).join("")}</div>
+  el.innerHTML = `${pageHead("Sistema", "Diagnóstico da central telefônica", `<button class="btn primary" data-apply>${ic("refresh")}Reaplicar configuração</button>`)}
+    <div class="stats">${stat("Central telefônica", s.asterisk_connected ? "Online" : "Offline", s.asterisk_connected ? "check" : "alert", s.asterisk_connected ? "good" : "warn")}${stat("Discador · chamadas ativas", s.dialer_active_calls, "target", "accent")}${stat("Servidor SIP", `${s.sip_host}:${s.sip_port}`, "server")}</div>
+    <div class="filters">${[["registrations", "Registros nas operadoras"], ["contacts", "Aparelhos conectados"], ["channels", "Canais ativos"], ["version", "Versão"]].map(([w, l]) => `<button class="btn" data-info="${w}">${l}</button>`).join("")}</div>
     <pre data-out>Selecione um diagnóstico acima.</pre>`;
   $("[data-apply]", el).onclick = () => guard(async () => {
     const r = await api("POST", "/system/apply", undefined, { tenant: false });
@@ -868,27 +970,100 @@ pages.system = async (el) => {
 };
 
 // ---------------------------------------------------------------- navegação
+// ---------------------------------------------------------------- identidade visual (revendedor)
+pages.branding = async (el) => {
+  const b = await (await fetch("/api/branding")).json();
+  const fields = [
+    { name: "company_name", label: "Nome da empresa", required: true },
+    { name: "product_name", label: "Nome do produto", help: "Ex.: PABX em Nuvem" },
+    { name: "tagline", label: "Frase da tela de login", full: true },
+    { name: "primary_color", label: "Cor principal", type: "color", help: "Botões, links e destaques" },
+    { name: "accent_color", label: "Cor de destaque", type: "color", help: "Ícones e degradês" },
+    { name: "sidebar_color", label: "Cor do menu lateral", type: "color", help: "Use uma cor escura" },
+    { name: "support_phone", label: "Telefone de suporte" },
+    { name: "support_email", label: "E-mail de suporte" },
+    { name: "website", label: "Site", placeholder: "https://www.suaempresa.com.br" },
+  ];
+  const logoBox = (variant, label, bg) => {
+    const src = { light: b.logo, dark: b.logo_dark, icon: b.favicon }[variant];
+    return `<div style="background:${bg}"><div style="display:grid;gap:10px;justify-items:center;text-align:center">
+      ${src ? `<img src="${esc(src)}" alt="logo ${variant}">` : `<span class="muted" style="${variant === "dark" ? "color:#c8d0e0" : ""}">${variant === "icon" ? "Sem ícone — usando o símbolo padrão" : "Sem logo — usando o símbolo padrão"}</span>`}
+      <span style="font-size:12px;${variant === "dark" ? "color:#c8d0e0" : ""}">${label}</span>
+      <span style="display:flex;gap:6px;flex-wrap:wrap;justify-content:center">
+        <label class="btn small" style="flex-direction:row">${ic("upload", "sm")}Enviar<input type="file" accept="image/png,image/svg+xml,image/jpeg,image/webp,image/x-icon,.ico" data-logo="${variant}" hidden></label>
+        ${src && src.startsWith("data:") ? `<button class="btn small danger" data-rmlogo="${variant}" aria-label="Remover">${ic("trash", "sm")}</button>` : ""}
+      </span></div></div>`;
+  };
+  el.innerHTML = `${pageHead("Identidade visual", "Logo, cores e contatos exibidos no painel e na tela de login de todos os clientes")}
+    <div class="grid-2">
+      <form class="card" data-brand>
+        <div class="card-head"><h3>Marca e cores</h3><span class="swatches"><i style="background:${esc(b.primary_color)}"></i><i style="background:${esc(b.accent_color)}"></i><i style="background:${esc(b.sidebar_color)}"></i></span></div>
+        <div class="form-grid">${fields.map((f) => fieldHtml(f, b[f.name])).join("")}</div>
+        <div class="form-actions"><button type="button" class="btn" data-reset>Restaurar padrão</button><button class="btn primary">${ic("check")}Salvar identidade</button></div>
+      </form>
+      <div class="stack">
+        <div class="card"><div class="card-head"><div><h3>Logotipo</h3><div class="sub">SVG ou PNG transparente até 512 KB · logos horizontais e um ícone quadrado (mín. 256×256) para o favicon</div></div></div>
+          <div class="preview-logo">${logoBox("light", "Logo para fundo claro", "var(--surface)")}${logoBox("dark", "Logo para fundo escuro (menu e login)", "var(--sidebar-bg)")}${logoBox("icon", "Ícone quadrado (favicon da aba)", "var(--surface-2)")}</div>
+        </div>
+        <div class="card"><h3>Pré-visualização</h3><p class="muted" style="margin:6px 0 14px">As cores são aplicadas ao vivo enquanto você edita.</p>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center"><button class="btn primary" type="button">Botão principal</button><button class="btn" type="button">Secundário</button><span class="badge brand">Destaque</span><span class="badge ok"><span class="dot"></span>Online</span></div>
+        </div>
+      </div>
+    </div>`;
+  const form = $("[data-brand]", el);
+  form.oninput = () => {
+    const d = readForm(form, fields);
+    const r = document.documentElement.style;
+    r.setProperty("--brand", d.primary_color); r.setProperty("--accent", d.accent_color); r.setProperty("--sidebar-bg", d.sidebar_color);
+  };
+  form.onsubmit = (ev) => guard(async () => {
+    ev.preventDefault();
+    const d = readForm(form, fields);
+    Object.keys(d).forEach((k) => (d[k] = d[k] ?? ""));
+    applyBranding(await api("PUT", "/branding", d, { tenant: false }));
+    toast("Identidade visual salva");
+    render();
+  });
+  $("[data-reset]", el).onclick = () => {
+    fields.forEach((f) => { if (form.elements[f.name]) form.elements[f.name].value = BRAND_DEFAULT[f.name] ?? ""; });
+    form.oninput();
+  };
+  el.querySelectorAll("[data-logo]").forEach((inp) => (inp.onchange = () => guard(async () => {
+    const fd = new FormData();
+    fd.append("file", inp.files[0]);
+    applyBranding(await api("POST", `/branding/logo?variant=${inp.dataset.logo}`, fd, { tenant: false }));
+    toast("Logo atualizado");
+    render();
+  })));
+  el.querySelectorAll("[data-rmlogo]").forEach((btn) => (btn.onclick = () => guard(async () => {
+    applyBranding(await api("DELETE", `/branding/logo?variant=${btn.dataset.rmlogo}`, undefined, { tenant: false }));
+    render();
+  })));
+};
+
+// ---------------------------------------------------------------- navegação
 const MENU = [
   { group: "Revenda", super: true },
-  { id: "reseller", label: "Visão da revenda", super: true, noTenant: true },
-  { id: "tenants", label: "Empresas", super: true, noTenant: true },
-  { id: "system", label: "Sistema", super: true, noTenant: true },
+  { id: "reseller", label: "Painel da revenda", icon: "store", super: true, noTenant: true },
+  { id: "tenants", label: "Empresas", icon: "building", super: true, noTenant: true },
+  { id: "branding", label: "Identidade visual", icon: "palette", super: true, noTenant: true },
+  { id: "system", label: "Sistema", icon: "settings", super: true, noTenant: true },
   { group: "Operação" },
-  { id: "dashboard", label: "Dashboard" },
-  { id: "live", label: "Ao vivo" },
-  { id: "calls", label: "Chamadas" },
-  { group: "Cobrança" },
-  { id: "campaigns", label: "Discador", role: isSupervisor },
-  { id: "ixc", label: "Integração IXC", role: isAdmin },
+  { id: "dashboard", label: "Visão geral", icon: "grid" },
+  { id: "live", label: "Ao vivo", icon: "pulse" },
+  { id: "calls", label: "Chamadas", icon: "list" },
+  { group: "Cobrança", role: isSupervisor },
+  { id: "campaigns", label: "Discador", icon: "target", role: isSupervisor },
+  { id: "ixc", label: "Integração IXC", icon: "link", role: isAdmin },
   { group: "Configuração", role: isAdmin },
-  { id: "extensions", label: "Ramais", role: isAdmin },
-  { id: "trunks", label: "Troncos SIP", role: isAdmin },
-  { id: "inbound", label: "Rotas de entrada", role: isAdmin },
-  { id: "outbound", label: "Rotas de saída", role: isAdmin },
-  { id: "queues", label: "Filas", role: isAdmin },
-  { id: "ivrs", label: "URAs", role: isAdmin },
-  { id: "audios", label: "Áudios", role: isAdmin },
-  { id: "users", label: "Usuários", role: isAdmin },
+  { id: "extensions", label: "Ramais", icon: "phone", role: isAdmin },
+  { id: "trunks", label: "Troncos SIP", icon: "server", role: isAdmin },
+  { id: "inbound", label: "Rotas de entrada", icon: "in", role: isAdmin },
+  { id: "outbound", label: "Rotas de saída", icon: "out", role: isAdmin },
+  { id: "queues", label: "Filas", icon: "users", role: isAdmin },
+  { id: "ivrs", label: "URAs", icon: "tree", role: isAdmin },
+  { id: "audios", label: "Áudios", icon: "music", role: isAdmin },
+  { id: "users", label: "Usuários", icon: "user", role: isAdmin },
 ];
 
 function currentPage() {
@@ -898,17 +1073,24 @@ function currentPage() {
 function renderMenu() {
   const cur = currentPage();
   $("#menu").innerHTML = MENU.filter((m) => (!m.super || isSuper()) && (!m.role || m.role()))
-    .map((m) => (m.group ? `<div class="group">${m.group}</div>` : `<a href="#/${m.id}" class="${m.id === cur ? "active" : ""}">${m.label}</a>`))
+    .map((m) => (m.group ? `<div class="group">${m.group}</div>` : `<a href="#/${m.id}" class="${m.id === cur ? "active" : ""}" ${m.id === cur ? 'aria-current="page"' : ""}>${ic(m.icon)}<span>${m.label}</span></a>`))
     .join("");
+  const item = MENU.find((m) => m.id === cur);
+  $("#topbar-title").textContent = item?.label || "";
+}
+
+function setNav(open) {
+  document.body.classList.toggle("nav-open", open);
+  $("#backdrop").classList.toggle("hidden", !open);
 }
 
 async function loadTenants() {
   state.tenants = await api("GET", "/tenants", undefined, { tenant: false });
   if (isSuper()) {
-    $("#tenant-picker").innerHTML = `<label class="check">Empresa: <select id="tenant-select"><option value="">— selecione —</option>${state.tenants.map((t) => `<option value="${t.id}" ${t.id === state.tenantId ? "selected" : ""}>${esc(t.name)}</option>`).join("")}</select></label>`;
+    $("#tenant-picker").innerHTML = `<label class="tenant-select check">${ic("building")}<span class="label">Empresa</span><select id="tenant-select" aria-label="Empresa"><option value="">Todas (revenda)</option>${state.tenants.map((t) => `<option value="${t.id}" ${t.id === state.tenantId ? "selected" : ""}>${esc(t.name)}</option>`).join("")}</select></label>`;
     $("#tenant-select").onchange = (ev) => selectTenant(ev.target.value ? Number(ev.target.value) : null);
   } else {
-    $("#tenant-picker").innerHTML = `<b>${esc(state.tenants[0]?.name || "")}</b>`;
+    $("#tenant-picker").innerHTML = `<span class="badge brand">${ic("building", "sm")}${esc(state.tenants[0]?.name || "")}</span>`;
   }
 }
 
@@ -924,23 +1106,28 @@ function scheduleRefresh(ms) {
   clearTimeout(state.refreshTimer);
   const page = currentPage();
   state.refreshTimer = setTimeout(() => {
-    if (currentPage() === page && $("#modal").classList.contains("hidden")) render(true);
+    if (currentPage() === page && $("#modal").classList.contains("hidden") && !document.hidden) render(true);
+    else scheduleRefresh(ms);
   }, ms);
 }
 
 async function render(silent = false) {
   clearTimeout(state.refreshTimer);
   renderMenu();
+  setNav(false);
   const id = currentPage();
   const el = $("#page");
   const item = MENU.find((m) => m.id === id);
-  if (!pages[id] || !item) { el.innerHTML = "<p>Página não encontrada</p>"; return; }
-  if (isSuper() && !item.noTenant && !state.tenantId && id !== "dashboard") {
-    el.innerHTML = '<div class="card">Selecione uma empresa no topo da página.</div>';
+  if (!pages[id] || !item || (item.super && !isSuper()) || (item.role && !item.role())) {
+    el.innerHTML = emptyState("Página não encontrada", "Use o menu para navegar.");
     return;
   }
-  if (!silent) el.innerHTML = '<p class="muted">Carregando...</p>';
-  try { await pages[id](el); } catch (e) { el.innerHTML = `<div class="card error">${esc(e.message)}</div>`; }
+  if (isSuper() && !item.noTenant && !state.tenantId && id !== "dashboard") {
+    el.innerHTML = `${pageHead(item.label)}${emptyState("Selecione uma empresa", "Escolha a empresa no seletor do topo para ver esta página.")}`;
+    return;
+  }
+  if (!silent) el.innerHTML = '<div class="loading"><div class="skeleton" style="height:48px;width:40%"></div><div class="stats"><div class="skeleton"></div><div class="skeleton"></div><div class="skeleton"></div><div class="skeleton"></div></div><div class="skeleton" style="height:260px"></div></div>';
+  try { await pages[id](el); } catch (e) { el.innerHTML = `<div class="card empty">${ic("alert")}<b>Não foi possível carregar</b><span>${esc(e.message)}</span></div>`; }
 }
 
 async function refreshStatus() {
@@ -948,7 +1135,7 @@ async function refreshStatus() {
   try {
     const s = await api("GET", "/system/status", undefined, { tenant: false });
     const b = $("#ast-status");
-    b.textContent = s.asterisk_connected ? "Asterisk online" : "Asterisk offline";
+    b.innerHTML = `<span class="dot"></span><span class="label">${s.asterisk_connected ? "Central online" : "Central offline"}</span>`;
     b.className = "badge " + (s.asterisk_connected ? "ok" : "bad");
   } catch { /* ignora */ }
 }
@@ -957,15 +1144,26 @@ async function boot() {
   if (!state.token || !state.user) { logout(); return; }
   $("#login-view").classList.add("hidden");
   $("#app-view").classList.remove("hidden");
-  $("#user-name").textContent = `${state.user.name} (${state.user.role})`;
+  $("#user-name").textContent = state.user.name;
+  $("#user-role").textContent = ROLE_LABEL[state.user.role] || state.user.role;
+  $("#avatar").textContent = state.user.name.split(/\s+/).map((p) => p[0]).slice(0, 2).join("").toUpperCase();
   await guard(loadTenants);
   render();
   refreshStatus();
-  setInterval(refreshStatus, 30000);
+  clearInterval(state.statusTimer);
+  state.statusTimer = setInterval(refreshStatus, 30000);
 }
 
 $("#login-form").onsubmit = login;
 $("#logout").onclick = logout;
 $("#modal-close").onclick = closeModal;
+$("#modal").addEventListener("click", (ev) => { if (ev.target.id === "modal") closeModal(); });
+document.addEventListener("keydown", (ev) => { if (ev.key === "Escape") { closeModal(); setNav(false); } });
+$("#menu-btn").onclick = () => setNav(!document.body.classList.contains("nav-open"));
+$("#backdrop").onclick = () => setNav(false);
+$("#theme-btn").onclick = () => setTheme(document.documentElement.getAttribute("data-theme") === "dark" ? "light" : "dark");
 window.addEventListener("hashchange", () => render());
+setTheme(document.documentElement.getAttribute("data-theme") || "light");
+applyBranding(state.branding);
+loadBranding();
 boot();

@@ -1,0 +1,149 @@
+from app.asterisk.service import store_cdr
+
+from .conftest import TMP, login
+
+
+def test_login_and_me(client, root):
+    r = client.get("/api/auth/me", headers=root)
+    assert r.json()["role"] == "superadmin"
+    assert client.post("/api/auth/login", data={"username": "root@test.local", "password": "x"}).status_code == 401
+
+
+def test_tenant_isolation_and_limits(client, root, admin, tenant):
+    # admin da empresa não precisa informar tenant_id
+    r = client.post("/api/extensions", json={"number": "1001", "name": "Recepção"}, headers=admin)
+    assert r.status_code == 201, r.text
+    ext = r.json()
+    assert ext["sip_username"] == "acme_1001" and len(ext["secret"]) == 16
+
+    # número duplicado
+    assert client.post("/api/extensions", json={"number": "1001", "name": "X"}, headers=admin).status_code == 409
+
+    # lote respeita limite do plano (5)
+    assert client.post("/api/extensions/bulk?start=2000&count=10", headers=admin).status_code == 403
+    assert client.post("/api/extensions/bulk?start=2000&count=4", headers=admin).status_code == 201
+    assert client.post("/api/extensions", json={"number": "3000", "name": "X"}, headers=admin).status_code == 403
+
+    # outra empresa não enxerga os ramais da Acme
+    r = client.post(
+        "/api/tenants",
+        json={"name": "Beta", "slug": "beta", "admin_email": "a@beta.com", "admin_password": "beta1234"},
+        headers=root,
+    )
+    beta = login(client, "a@beta.com", "beta1234")
+    assert client.get("/api/extensions", headers=beta).json() == []
+    assert client.delete(f"/api/extensions/{ext['id']}", headers=beta).status_code == 404
+
+    # admin não pode criar empresas
+    assert client.post("/api/tenants", json={"name": "X", "slug": "xx"}, headers=admin).status_code == 403
+    # superadmin precisa de tenant_id
+    assert client.get("/api/extensions", headers=root).status_code == 400
+    assert len(client.get(f"/api/extensions?tenant_id={tenant['id']}", headers=root).json()) == 5
+
+
+def test_full_pbx_config_generation(client, admin):
+    e1 = client.post("/api/extensions", json={"number": "1001", "name": "Ana"}, headers=admin).json()
+    e2 = client.post("/api/extensions", json={"number": "1002", "name": "Bruno"}, headers=admin).json()
+    trunk = client.post(
+        "/api/trunks",
+        json={"name": "Operadora", "host": "sip.operadora.com.br", "username": "1133334444", "secret": "s3nha",
+              "dial_prefix": "0", "callerid": "1133334444", "default_dest_type": "queue", "default_dest_value": "600"},
+        headers=admin,
+    )
+    assert trunk.status_code == 201, trunk.text
+    trunk = trunk.json()
+    q = client.post(
+        "/api/queues",
+        json={"number": "600", "name": "Atendimento", "member_extension_ids": [e1["id"], e2["id"]]},
+        headers=admin,
+    )
+    assert q.status_code == 201, q.text
+    # número de fila já usado
+    assert client.post("/api/ivrs", json={"number": "600", "name": "x"}, headers=admin).status_code == 409
+    ivr = client.post(
+        "/api/ivrs",
+        json={"number": "700", "name": "Principal", "options": [
+            {"digit": "1", "dest_type": "queue", "dest_value": "600"},
+            {"digit": "2", "dest_type": "extension", "dest_value": "1002"}],
+            "timeout_dest_type": "extension", "timeout_dest_value": "1001"},
+        headers=admin,
+    )
+    assert ivr.status_code == 201, ivr.text
+    r = client.post(
+        "/api/inbound-routes",
+        json={"name": "Principal", "did": "1133334444", "dest_type": "ivr", "dest_value": "700",
+              "business_hours": {"days": [1, 2, 3, 4, 5], "start": "08:00", "end": "18:00"},
+              "closed_dest_type": "hangup"},
+        headers=admin,
+    )
+    assert r.status_code == 201, r.text
+    r = client.post(
+        "/api/outbound-routes",
+        json={"name": "Brasil", "patterns": ["_0XXXXXXXXX.", "_XXXXXXXXXX."], "strip_digits": 0, "trunk_ids": [trunk["id"]]},
+        headers=admin,
+    )
+    assert r.status_code == 201, r.text
+    # tronco de outra empresa é rejeitado
+    assert client.post("/api/outbound-routes", json={"name": "x", "patterns": ["_X."], "trunk_ids": [999]},
+                       headers=admin).status_code == 422
+
+    conf = TMP / "conf"
+    pjsip = (conf / "pjsip_pabx.conf").read_text()
+    dialplan = (conf / "extensions_pabx.conf").read_text()
+    queues = (conf / "queues_pabx.conf").read_text()
+
+    assert "[acme_1001]" in pjsip and "context=from-ext-acme" in pjsip
+    assert f"[trunk_acme_{trunk['id']}]" in pjsip and "type=registration" in pjsip
+    assert "client_uri=sip:1133334444@sip.operadora.com.br:5060" in pjsip
+    assert "[t-acme]" in dialplan and "exten => 1001,1" in dialplan
+    assert "Queue(acme-600,tT,,,300)" in dialplan
+    assert "[ivr-acme-700]" in dialplan and "exten => 1,1,Goto(t-acme,600,1)" in dialplan
+    assert "GotoIfTime(08:00-18:00,mon&tue&wed&thu&fri,*,*?open)" in dialplan
+    assert f"Gosub(sub-outbound,s,1(trunk_acme_{trunk['id']},0${{OUTNUM}},1133334444,30))" in dialplan
+    assert f"[in-acme-{trunk['id']}]" in dialplan and "exten => +1133334444,1" in dialplan
+    assert "[acme-600]" in queues and "member => PJSIP/acme_1001,0,1001 Ana,PJSIP/acme_1001" in queues
+
+
+def test_injection_is_sanitized(client, admin):
+    r = client.post("/api/extensions", json={"number": "1001", "name": "Ana\n[evil]\ntype=endpoint"}, headers=admin)
+    assert r.status_code == 201
+    pjsip = (TMP / "conf" / "pjsip_pabx.conf").read_text()
+    assert "[evil]" not in pjsip
+    assert client.post("/api/extensions", json={"number": "10;01", "name": "x"}, headers=admin).status_code == 422
+
+
+def test_cdr_ingest_and_listing(client, admin, tenant):
+    store_cdr({
+        "AccountCode": "acme", "Source": "1001", "Destination": "11999998888", "Channel": "PJSIP/acme_1001-0000001",
+        "DestinationChannel": "PJSIP/trunk_acme_1-0000002", "StartTime": "2026-12-01 10:00:00",
+        "AnswerTime": "2026-12-01 10:00:05", "EndTime": "2026-12-01 10:01:05", "Duration": "65",
+        "BillableSeconds": "60", "Disposition": "ANSWERED", "UniqueID": "1.1", "UserField": "acme/2026/12/01/1.1.wav",
+    })
+    store_cdr({
+        "AccountCode": "acme", "Source": "11988887777", "Destination": "s", "Channel": "PJSIP/trunk_acme_1-0000003",
+        "StartTime": "2026-12-01 11:00:00", "Duration": "10", "BillableSeconds": "0", "Disposition": "NO ANSWER",
+        "UniqueID": "1.2", "CampaignId": "", "ContactId": "",
+    })
+    r = client.get("/api/calls", headers=admin).json()
+    assert r["total"] == 2
+    dirs = {c["uniqueid"]: c["direction"] for c in r["items"]}
+    assert dirs == {"1.1": "outbound", "1.2": "inbound"}
+    r = client.get("/api/calls?direction=outbound&start_date=2026-12-01&end_date=2026-12-01", headers=admin).json()
+    assert r["total"] == 1
+    csv = client.get("/api/calls/export.csv", headers=admin)
+    assert csv.status_code == 200 and "11999998888" in csv.text
+
+    # gravação
+    rec_id = next(c["id"] for c in r["items"])
+    path = TMP / "rec" / "acme/2026/12/01/1.1.wav"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(b"RIFF....WAVE")
+    token = admin["Authorization"].split()[1]
+    assert client.get(f"/api/calls/{rec_id}/recording?token={token}").status_code == 200
+    assert client.get(f"/api/calls/{rec_id}/recording?token=bad").status_code == 401
+
+
+def test_reseller_summary(client, root, tenant):
+    r = client.get("/api/reseller/summary", headers=root)
+    assert r.status_code == 200
+    assert r.json()["total_tenants"] == 1

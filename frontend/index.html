@@ -1,0 +1,49 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>PABX Cloud</title>
+  <link rel="stylesheet" href="/static/styles.css">
+</head>
+<body>
+  <div id="login-view" class="login hidden">
+    <form id="login-form" class="card login-card">
+      <h1>PABX Cloud</h1>
+      <p class="muted">Painel de gerência</p>
+      <label>E-mail<input name="username" type="email" required autocomplete="username"></label>
+      <label>Senha<input name="password" type="password" required autocomplete="current-password"></label>
+      <button class="btn primary" type="submit">Entrar</button>
+      <p id="login-error" class="error"></p>
+    </form>
+  </div>
+
+  <div id="app-view" class="layout hidden">
+    <aside class="sidebar">
+      <div class="brand">PABX Cloud</div>
+      <nav id="menu"></nav>
+    </aside>
+    <main>
+      <header class="topbar">
+        <div id="tenant-picker"></div>
+        <div class="topbar-right">
+          <span id="ast-status" class="badge">Asterisk</span>
+          <span id="user-name" class="muted"></span>
+          <button id="logout" class="btn small">Sair</button>
+        </div>
+      </header>
+      <section id="page" class="page"></section>
+    </main>
+  </div>
+
+  <div id="modal" class="modal hidden">
+    <div class="modal-box card">
+      <div class="modal-head"><h2 id="modal-title"></h2><button class="btn small" id="modal-close">✕</button></div>
+      <div id="modal-body"></div>
+    </div>
+  </div>
+  <div id="toast" class="toast hidden"></div>
+
+  <script src="/static/app.js"></script>
+</body>
+</html>

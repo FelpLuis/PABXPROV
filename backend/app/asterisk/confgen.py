@@ -1,0 +1,538 @@
+"""Gera os arquivos de configuração do Asterisk a partir do banco de dados.
+
+Arquivos gerados (incluídos pelos .conf base em asterisk/conf):
+  - pjsip_pabx.conf      ramais e troncos de todas as empresas
+  - extensions_pabx.conf plano de discagem (contextos isolados por empresa)
+  - queues_pabx.conf     filas de atendimento
+
+Convenções de nomes:
+  endpoint de ramal ........ {slug}_{ramal}         ex.: acme_1001
+  endpoint de tronco ....... trunk_{slug}_{id}      ex.: trunk_acme_3
+  contexto de origem ramal . from-ext-{slug}
+  contexto interno ......... t-{slug}               (ramais, filas, URAs, rotas de saída)
+  contexto de tronco ....... from-trunk-{slug}-{id} -> in-{slug}-{id} (DIDs)
+  URA ...................... ivr-{slug}-{numero}
+  campanha do discador ..... dialer-c{id}
+"""
+from __future__ import annotations
+
+import os
+import re
+from dataclasses import dataclass, field
+from pathlib import Path
+
+from sqlalchemy import select
+from sqlalchemy.orm import Session, selectinload
+
+from ..models import AudioFile, Campaign, Extension, InboundRoute, Ivr, OutboundRoute, Queue, Tenant, Trunk
+
+DEST_TYPES = ("extension", "queue", "ivr", "external", "hangup")
+DAY_NAMES = {1: "mon", 2: "tue", 3: "wed", 4: "thu", 5: "fri", 6: "sat", 7: "sun"}
+_SAFE = re.compile(r"[^0-9A-Za-z_+*#.\-]")
+_SAFE_TEXT = re.compile(r"[^0-9A-Za-zÀ-ÿ _.\-]")
+
+
+def safe(value: str | None) -> str:
+    """Remove caracteres que poderiam injetar comandos no dialplan / conf."""
+    return _SAFE.sub("", value or "")
+
+
+def _hhmm(value: str) -> str:
+    return value if re.fullmatch(r"\d{2}:\d{2}", value or "") else "00:00"
+
+
+def safe_text(value: str | None) -> str:
+    return _SAFE_TEXT.sub("", value or "").strip()
+
+
+def dest_app(slug: str, dest_type: str | None, dest_value: str | None) -> str:
+    """Converte um destino do painel em uma aplicação de dialplan."""
+    value = safe(dest_value)
+    if dest_type in ("extension", "queue", "ivr", "external") and value:
+        return f"Goto(t-{slug},{value},1)"
+    return "Hangup()"
+
+
+def audio_path(audio: AudioFile | None) -> str | None:
+    if audio is None:
+        return None
+    return "pabx/" + audio.filename
+
+
+@dataclass
+class GeneratedConfig:
+    pjsip: str
+    extensions: str
+    queues: str
+    files: dict[str, str] = field(default_factory=dict)
+
+    def as_files(self) -> dict[str, str]:
+        return {
+            "pjsip_pabx.conf": self.pjsip,
+            "extensions_pabx.conf": self.extensions,
+            "queues_pabx.conf": self.queues,
+        }
+
+
+# ---------------------------------------------------------------------------
+# PJSIP
+# ---------------------------------------------------------------------------
+def _pjsip_extension(ext: Extension, tenant: Tenant) -> str:
+    ep = f"{tenant.slug}_{safe(ext.number)}"
+    name = safe_text(ext.name) or ext.number
+    record = "1" if (tenant.record_calls and ext.record_calls) else "0"
+    lines = [
+        f"; Ramal {ext.number} - {name} ({tenant.name})",
+        f"[{ep}]",
+        "type=endpoint",
+        f"context=from-ext-{tenant.slug}",
+        "disallow=all",
+        "allow=alaw,ulaw,g722" + (",opus" if ext.webrtc else ""),
+        f"auth={ep}",
+        f"aors={ep}",
+        f'callerid="{name}" <{safe(ext.number)}>',
+        f"accountcode={tenant.slug}",
+        "direct_media=no",
+        "rtp_symmetric=yes",
+        "force_rport=yes",
+        "rewrite_contact=yes",
+        "device_state_busy_at=1",
+        f"set_var=PABX_TENANT={tenant.slug}",
+        f"set_var=PABX_EXT={safe(ext.number)}",
+        f"set_var=PABX_RECORD={record}",
+        f"set_var=PABX_ALLOW_EXTERNAL={'1' if ext.allow_external else '0'}",
+    ]
+    if ext.callerid_external:
+        lines.append(f"set_var=PABX_EXT_CID={safe(ext.callerid_external)}")
+    if ext.webrtc:
+        lines += ["webrtc=yes", "dtls_auto_generate_cert=yes"]
+    lines += [
+        "",
+        f"[{ep}]",
+        "type=auth",
+        "auth_type=userpass",
+        f"username={ep}",
+        f"password={safe(ext.secret)}",
+        "",
+        f"[{ep}]",
+        "type=aor",
+        f"max_contacts={max(1, ext.max_contacts)}",
+        "remove_existing=yes",
+        "qualify_frequency=60",
+        "",
+    ]
+    return "\n".join(lines)
+
+
+def _pjsip_trunk(trunk: Trunk, tenant: Tenant) -> str:
+    ep = f"trunk_{tenant.slug}_{trunk.id}"
+    host = safe(trunk.host)
+    port = trunk.port or 5060
+    transport = trunk.transport if trunk.transport in ("udp", "tcp", "tls") else "udp"
+    has_auth = bool(trunk.secret)
+    codecs = ",".join(safe(c) for c in (trunk.codecs or "alaw,ulaw").split(",") if c.strip())
+    lines = [
+        f"; Tronco {safe_text(trunk.name)} ({tenant.name})",
+        f"[{ep}]",
+        "type=endpoint",
+        f"transport=transport-{transport}",
+        f"context=from-trunk-{tenant.slug}-{trunk.id}",
+        "disallow=all",
+        f"allow={codecs}",
+        f"aors={ep}",
+        f"accountcode={tenant.slug}",
+        "direct_media=no",
+        "rtp_symmetric=yes",
+        "force_rport=yes",
+        "rewrite_contact=yes",
+        "send_rpid=yes",
+        "trust_id_inbound=yes",
+        f"set_var=PABX_TENANT={tenant.slug}",
+    ]
+    if has_auth:
+        lines.append(f"outbound_auth={ep}")
+    if trunk.from_user:
+        lines.append(f"from_user={safe(trunk.from_user)}")
+    if trunk.from_domain:
+        lines.append(f"from_domain={safe(trunk.from_domain)}")
+    lines += [
+        "",
+        f"[{ep}]",
+        "type=aor",
+        f"contact=sip:{host}:{port}",
+        "qualify_frequency=60",
+        "",
+    ]
+    if has_auth:
+        lines += [
+            f"[{ep}]",
+            "type=auth",
+            "auth_type=userpass",
+            f"username={safe(trunk.auth_username or trunk.username)}",
+            f"password={safe(trunk.secret)}",
+            "",
+        ]
+    if trunk.registration and trunk.username:
+        lines += [
+            f"[{ep}]",
+            "type=registration",
+            f"transport=transport-{transport}",
+            f"outbound_auth={ep}",
+            f"server_uri=sip:{host}:{port}",
+            f"client_uri=sip:{safe(trunk.username)}@{host}:{port}",
+            "retry_interval=60",
+            "forbidden_retry_interval=600",
+            "fatal_retry_interval=600",
+            "expiration=3600",
+            "line=yes",
+            f"endpoint={ep}",
+            "",
+        ]
+    matches = [host] + [safe(ip) for ip in (trunk.match_ips or "").split(",") if ip.strip()]
+    lines += [
+        f"[{ep}]",
+        "type=identify",
+        f"endpoint={ep}",
+        f"match={','.join(dict.fromkeys(matches))}",
+        "",
+    ]
+    return "\n".join(lines)
+
+
+# ---------------------------------------------------------------------------
+# Dialplan
+# ---------------------------------------------------------------------------
+def _tenant_dialplan(
+    tenant: Tenant,
+    extensions: list[Extension],
+    trunks: list[Trunk],
+    inbound: list[InboundRoute],
+    outbound: list[OutboundRoute],
+    queues: list[Queue],
+    ivrs: list[Ivr],
+    audios: dict[int, AudioFile],
+) -> str:
+    slug = tenant.slug
+    out: list[str] = [f";;; ===== Empresa: {safe_text(tenant.name)} ({slug}) ====="]
+
+    # Entrada de chamadas originadas pelos ramais
+    out += [
+        f"[from-ext-{slug}]",
+        f"exten => _[*0-9+].,1,Set(__PABX_TENANT={slug})",
+        f" same => n,Gosub(sub-tenant-limit,s,1({slug},{tenant.max_channels}))",
+        f' same => n,GosubIf($["${{PABX_RECORD}}"="1"]?sub-record,s,1({slug}))',
+        f" same => n,Goto(t-{slug},${{EXTEN}},1)",
+        "",
+        f"[t-{slug}]",
+        "exten => *43,1,Answer()",
+        " same => n,Playback(demo-echotest)",
+        " same => n,Echo()",
+        " same => n,Hangup()",
+    ]
+
+    trunk_by_id = {t.id: t for t in trunks}
+
+    for ext in extensions:
+        num = safe(ext.number)
+        ep = f"{slug}_{num}"
+        out += [
+            f"exten => {num},1,NoOp(Ramal {num})",
+            f" same => n,Gosub(sub-record-if,s,1({slug},{1 if (tenant.record_calls and ext.record_calls) else 0}))",
+            f" same => n,Gosub(sub-ext,s,1({ep},{ext.ring_timeout}))",
+            ' same => n,GotoIf($["${GOSUB_RETVAL}"="ANSWER"]?end)',
+            f" same => n,{dest_app(slug, ext.noanswer_dest_type, ext.noanswer_dest_value) if ext.noanswer_dest_type else 'Hangup()'}",
+            " same => n(end),Hangup()",
+        ]
+
+    for q in queues:
+        num = safe(q.number)
+        out += [f"exten => {num},1,NoOp(Fila {safe_text(q.name)})", " same => n,Answer()"]
+        announce = audio_path(audios.get(q.announce_audio_id)) if q.announce_audio_id else None
+        if announce:
+            out.append(f" same => n,Playback({announce})")
+        out += [
+            f" same => n,Queue({slug}-{num},tT,,,{q.max_wait})",
+            f" same => n,{dest_app(slug, q.failover_dest_type, q.failover_dest_value) if q.failover_dest_type else 'Hangup()'}",
+        ]
+
+    for ivr in ivrs:
+        out.append(f"exten => {safe(ivr.number)},1,Goto(ivr-{slug}-{safe(ivr.number)},s,1)")
+
+    # Rotas de saída (padrões). Ramais/filas/URAs exatos têm prioridade sobre padrões.
+    for route in sorted(outbound, key=lambda r: r.priority):
+        route_trunks = [trunk_by_id[i] for i in route.trunk_ids if i in trunk_by_id and trunk_by_id[i].active]
+        if not route_trunks:
+            continue
+        for pattern in route.patterns:
+            pat = safe(pattern)
+            if not pat:
+                continue
+            if not pat.startswith("_"):
+                pat = "_" + pat
+            out += [
+                f"exten => {pat},1,NoOp(Rota de saída {safe_text(route.name)})",
+                f" same => n,Set(OUTNUM={safe(route.prepend)}${{EXTEN:{max(0, route.strip_digits)}}})",
+            ]
+            for t in route_trunks:
+                cid = safe(t.callerid)
+                prefix = safe(t.dial_prefix)
+                out += [
+                    f" same => n,Gosub(sub-outbound,s,1(trunk_{slug}_{t.id},{prefix}${{OUTNUM}},{cid},{t.max_channels}))",
+                    ' same => n,GotoIf($["${GOSUB_RETVAL}"="ANSWER" | "${GOSUB_RETVAL}"="BUSY"]?done)',
+                ]
+            out += [" same => n,Playback(all-circuits-busy-now)", " same => n(done),Hangup()"]
+
+    out += ["exten => i,1,Playback(pbx-invalid)", " same => n,Hangup()", ""]
+
+    # URAs
+    for ivr in ivrs:
+        num = safe(ivr.number)
+        audio = audio_path(audios.get(ivr.audio_id)) if ivr.audio_id else None
+        tries = max(1, ivr.max_retries + 1)
+        timeout_dest = dest_app(slug, ivr.timeout_dest_type, ivr.timeout_dest_value)
+        out += [
+            f"[ivr-{slug}-{num}]",
+            "exten => s,1,Answer()",
+            " same => n,Set(TRIES=0)",
+            " same => n(menu),Set(TRIES=$[${TRIES}+1])",
+            f" same => n,Background({audio or 'silence/1'})",
+            f" same => n,WaitExten({max(1, ivr.timeout)})",
+        ]
+        for opt in ivr.options or []:
+            digit = safe(str(opt.get("digit", "")))[:2]
+            if digit:
+                out.append(f"exten => {digit},1,{dest_app(slug, opt.get('dest_type'), opt.get('dest_value'))}")
+        out += [
+            f"exten => t,1,GotoIf($[${{TRIES}} < {tries}]?s,menu)",
+            f" same => n,{timeout_dest}",
+            "exten => i,1,Playback(option-is-invalid)",
+            f" same => n,GotoIf($[${{TRIES}} < {tries}]?s,menu)",
+            f" same => n,{timeout_dest}",
+            "",
+        ]
+
+    # Entrada pelos troncos
+    for t in trunks:
+        rec = 1 if tenant.record_calls else 0
+        prologue = f"Gosub(sub-trunk-in,s,1({slug},{tenant.max_channels},{rec}))"
+        out += [
+            f"[from-trunk-{slug}-{t.id}]",
+            f"exten => _[+0-9a-zA-Z].,1,{prologue}",
+            f" same => n,Goto(in-{slug}-{t.id},${{EXTEN}},1)",
+            f"exten => s,1,{prologue}",
+            f" same => n,Goto(in-{slug}-{t.id},s,1)",
+            "",
+            f"[in-{slug}-{t.id}]",
+        ]
+        seen: set[str] = set()
+        for r in inbound:
+            if r.trunk_id not in (None, t.id) or not r.active:
+                continue
+            did = safe(r.did)
+            if not did:
+                continue
+            variants = [did]
+            if did.startswith("+"):
+                variants.append(did[1:])
+            else:
+                variants.append("+" + did)
+            for v in variants:
+                if v in seen:
+                    continue
+                seen.add(v)
+                out.append(f"exten => {v},1,NoOp(DID {did} - {safe_text(r.name)})")
+                bh = r.business_hours or {}
+                if bh.get("start") and bh.get("end") and bh.get("days"):
+                    days = "&".join(DAY_NAMES[d] for d in bh["days"] if d in DAY_NAMES) or "*"
+                    span = f"{_hhmm(bh['start'])}-{_hhmm(bh['end'])}"
+                    out += [
+                        f" same => n,GotoIfTime({span},{days},*,*?open)",
+                        f" same => n,{dest_app(slug, r.closed_dest_type, r.closed_dest_value)}",
+                        f" same => n(open),{dest_app(slug, r.dest_type, r.dest_value)}",
+                    ]
+                else:
+                    out.append(f" same => n,{dest_app(slug, r.dest_type, r.dest_value)}")
+        default = dest_app(slug, t.default_dest_type, t.default_dest_value) if t.default_dest_type else "Hangup()"
+        out += [f"exten => _[+0-9a-zA-Z].,1,{default}", f"exten => s,1,{default}", ""]
+
+    return "\n".join(out)
+
+
+def _queues_conf(tenant: Tenant, queues: list[Queue], ext_by_id: dict[int, Extension]) -> str:
+    out: list[str] = []
+    for q in queues:
+        out += [
+            f"[{tenant.slug}-{safe(q.number)}]",
+            f"; {safe_text(q.name)}",
+            f"strategy={q.strategy if q.strategy in ('ringall','leastrecent','fewestcalls','random','rrmemory','linear','wrandom') else 'rrmemory'}",
+            f"timeout={q.timeout}",
+            "retry=2",
+            f"wrapuptime={q.wrapup_time}",
+            "joinempty=yes",
+            "leavewhenempty=no",
+            "ringinuse=no",
+            "announce-holdtime=no",
+            "musicclass=default",
+        ]
+        for ext_id in q.member_extension_ids or []:
+            ext = ext_by_id.get(ext_id)
+            if ext and ext.active:
+                iface = f"PJSIP/{tenant.slug}_{safe(ext.number)}"
+                out.append(f"member => {iface},0,{safe(ext.number)} {safe_text(ext.name)},{iface}")
+        out.append("")
+    return "\n".join(out)
+
+
+# ---------------------------------------------------------------------------
+# Discador: um contexto por campanha (call flow)
+# ---------------------------------------------------------------------------
+RESULT_CODES = ("transferred", "promise", "optout", "callback", "completed", "paid_claimed")
+
+
+def campaign_dialplan(campaign: Campaign, tenant: Tenant, audios: dict[int, AudioFile]) -> str:
+    """Gera o call flow da campanha. Variáveis vindas do Originate: CONTACT_ID, AMOUNT."""
+    slug = tenant.slug
+    cid = campaign.id
+    flow = campaign.flow or {}
+    ev = f"CampaignId: {cid},ContactId: ${{CONTACT_ID}}"
+
+    def result_event(result: str, digit: str = "") -> str:
+        extra = f",Digit: {digit}" if digit else ""
+        return f"UserEvent(DialerResult,{ev},Result: {result}{extra})"
+
+    def audio(aid) -> str | None:
+        return audio_path(audios.get(aid)) if aid else None
+
+    out = [
+        f";;; Campanha {cid} - {safe_text(campaign.name)} ({slug})",
+        f"[dialer-c{cid}]",
+        f"exten => s,1,NoOp(Discador campanha {cid} contato ${{CONTACT_ID}})",
+        f" same => n,Set(CHANNEL(hangup_handler_push)=dialer-hangup,s,1({cid},${{CONTACT_ID}}))",
+        f" same => n,Set(__PABX_TENANT={slug})",
+        f" same => n,Set(CDR(campaign_id)={cid})",
+        " same => n,Set(CDR(contact_id)=${CONTACT_ID})",
+        " same => n,Set(CHANNEL(language)=pt_BR)",
+        f" same => n,UserEvent(DialerAnswered,{ev})",
+    ]
+    if campaign.amd_enabled:
+        out += [" same => n,AMD()", ' same => n,GotoIf($["${AMDSTATUS}"="MACHINE"]?machine)']
+    if tenant.record_calls:
+        out.append(f" same => n,Gosub(sub-record,s,1({slug}))")
+
+    mode = flow.get("mode", "ivr")
+    if mode == "queue":
+        queue = safe(str(flow.get("queue", "")))
+        intro = audio(flow.get("intro_audio_id"))
+        if intro:
+            out.append(f" same => n,Playback({intro})")
+        out += [f" same => n,{result_event('transferred')}", f" same => n,Goto(t-{slug},{queue},1)"]
+    else:
+        tries = max(1, int(flow.get("max_retries", 2)) + 1)
+        out += [" same => n,Set(TRIES=0)", " same => n(menu),Set(TRIES=$[${TRIES}+1])"]
+        audio_ids = flow.get("audio_ids") or []
+        paths = [p for p in (audio(a) for a in audio_ids) if p]
+        if flow.get("say_amount"):
+            # áudio(s) de introdução, depois o valor em reais, depois o menu
+            intro_paths = paths[:1]
+            rest = paths[1:]
+            for p in intro_paths:
+                out.append(f" same => n,Playback({p})")
+            out += [
+                " same => n,Set(REAIS=${CUT(AMOUNT,.,1)})",
+                " same => n,Set(CENTS=${CUT(AMOUNT,.,2)})",
+                " same => n,SayNumber(${REAIS},f)",
+                " same => n,Playback(pabx/sys/reais)",
+                ' same => n,ExecIf($["${CENTS}" != "" & "${CENTS}" != "00"]?Playback(pabx/sys/e))',
+                ' same => n,ExecIf($["${CENTS}" != "" & "${CENTS}" != "00"]?SayNumber(${CENTS},m))',
+                ' same => n,ExecIf($["${CENTS}" != "" & "${CENTS}" != "00"]?Playback(pabx/sys/centavos))',
+            ]
+            paths = rest
+        if paths:
+            out.append(f" same => n,Background({'&'.join(paths)})")
+        out.append(f" same => n,WaitExten({max(1, int(flow.get('timeout', 6)))})")
+        if campaign.amd_enabled:
+            machine = audio(flow.get("machine_audio_id"))
+            out += [f" same => n(machine),{result_event('machine')}"]
+            if machine:
+                out.append(f" same => n,Playback({machine})")
+            out.append(" same => n,Hangup()")
+
+        for opt in flow.get("options") or []:
+            digit = safe(str(opt.get("digit", "")))[:1]
+            if not digit:
+                continue
+            result = opt.get("result") if opt.get("result") in RESULT_CODES else "completed"
+            out.append(f"exten => {digit},1,{result_event(result, digit)}")
+            if opt.get("audio_id") and audio(opt.get("audio_id")):
+                out.append(f" same => n,Playback({audio(opt.get('audio_id'))})")
+            action = opt.get("action", "hangup")
+            if action == "transfer":
+                out.append(f" same => n,{dest_app(slug, opt.get('dest_type'), opt.get('dest_value'))}")
+            elif action == "repeat":
+                out.append(" same => n,Goto(s,menu)")
+            else:
+                out.append(" same => n,Hangup()")
+        out += [
+            f"exten => t,1,GotoIf($[${{TRIES}} < {tries}]?s,menu)",
+            f" same => n,{result_event('no_input')}",
+            " same => n,Hangup()",
+            "exten => i,1,Playback(option-is-invalid)",
+            f" same => n,GotoIf($[${{TRIES}} < {tries}]?s,menu)",
+            f" same => n,{result_event('no_input')}",
+            " same => n,Hangup()",
+        ]
+    if mode == "queue" and campaign.amd_enabled:
+        out += [f" same => n(machine),{result_event('machine')}", " same => n,Hangup()"]
+    out.append("")
+    return "\n".join(out)
+
+
+# ---------------------------------------------------------------------------
+def generate(db: Session) -> GeneratedConfig:
+    tenants = db.scalars(select(Tenant).where(Tenant.active.is_(True)).order_by(Tenant.id)).all()
+    pjsip_parts = ["; ARQUIVO GERADO AUTOMATICAMENTE PELO PAINEL - NÃO EDITE", ""]
+    ext_parts = ["; ARQUIVO GERADO AUTOMATICAMENTE PELO PAINEL - NÃO EDITE", ""]
+    queue_parts = ["; ARQUIVO GERADO AUTOMATICAMENTE PELO PAINEL - NÃO EDITE", ""]
+
+    for tenant in tenants:
+        tid = tenant.id
+        extensions = db.scalars(
+            select(Extension).where(Extension.tenant_id == tid, Extension.active.is_(True)).order_by(Extension.number)
+        ).all()
+        trunks = db.scalars(select(Trunk).where(Trunk.tenant_id == tid, Trunk.active.is_(True)).order_by(Trunk.id)).all()
+        inbound = db.scalars(select(InboundRoute).where(InboundRoute.tenant_id == tid).order_by(InboundRoute.id)).all()
+        outbound = db.scalars(
+            select(OutboundRoute).where(OutboundRoute.tenant_id == tid, OutboundRoute.active.is_(True))
+        ).all()
+        queues = db.scalars(select(Queue).where(Queue.tenant_id == tid, Queue.active.is_(True))).all()
+        ivrs = db.scalars(select(Ivr).where(Ivr.tenant_id == tid, Ivr.active.is_(True))).all()
+        audios = {a.id: a for a in db.scalars(select(AudioFile).where(AudioFile.tenant_id == tid)).all()}
+        campaigns = db.scalars(select(Campaign).where(Campaign.tenant_id == tid)).all()
+
+        for ext in extensions:
+            pjsip_parts.append(_pjsip_extension(ext, tenant))
+        for trunk in trunks:
+            pjsip_parts.append(_pjsip_trunk(trunk, tenant))
+        ext_parts.append(_tenant_dialplan(tenant, extensions, trunks, inbound, outbound, queues, ivrs, audios))
+        for c in campaigns:
+            ext_parts.append(campaign_dialplan(c, tenant, audios))
+        queue_parts.append(_queues_conf(tenant, queues, {e.id: e for e in extensions}))
+
+    return GeneratedConfig(
+        pjsip="\n".join(pjsip_parts) + "\n",
+        extensions="\n".join(ext_parts) + "\n",
+        queues="\n".join(queue_parts) + "\n",
+    )
+
+
+def write_config(db: Session, conf_dir: str) -> dict[str, str]:
+    """Gera e grava os arquivos de forma atômica. Retorna {arquivo: conteúdo}."""
+    cfg = generate(db)
+    path = Path(conf_dir)
+    path.mkdir(parents=True, exist_ok=True)
+    files = cfg.as_files()
+    for name, content in files.items():
+        tmp = path / f".{name}.tmp"
+        tmp.write_text(content, encoding="utf-8")
+        os.replace(tmp, path / name)
+    return files

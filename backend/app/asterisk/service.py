@@ -1,0 +1,109 @@
+"""Aplica a configuração no Asterisk e processa eventos (CDR)."""
+from __future__ import annotations
+
+import logging
+from datetime import datetime
+from zoneinfo import ZoneInfo
+
+from sqlalchemy import select
+
+from ..config import get_settings
+from ..db import SessionLocal
+from ..models import CallRecord, Tenant
+from . import confgen
+from .ami import AMIClient, get_ami
+
+log = logging.getLogger("pabx.asterisk")
+
+RELOAD_MODULES = ("res_pjsip.so", "pbx_config.so", "app_queue.so")
+
+
+def apply_config_sync() -> dict:
+    """Gera os arquivos e pede reload ao Asterisk. Pode ser chamada de uma thread."""
+    settings = get_settings()
+    with SessionLocal() as db:
+        files = confgen.write_config(db, settings.asterisk_conf_dir)
+    result = {"files": sorted(files), "reloaded": False}
+    ami = get_ami()
+    if ami and ami.connected:
+        try:
+            for module in RELOAD_MODULES:
+                ami.run_sync(ami.reload(module))
+            result["reloaded"] = True
+        except Exception as exc:  # noqa: BLE001
+            log.warning("Falha no reload do Asterisk: %s", exc)
+            result["error"] = str(exc)
+    return result
+
+
+def _parse_ts(value: str | None) -> datetime | None:
+    if not value:
+        return None
+    try:
+        naive = datetime.strptime(value.strip(), "%Y-%m-%d %H:%M:%S")
+    except ValueError:
+        return None
+    return naive.replace(tzinfo=ZoneInfo(get_settings().timezone))
+
+
+def infer_direction(channel: str, dstchannel: str, campaign_id: int | None) -> str:
+    if campaign_id:
+        return "dialer"
+    if channel.startswith("PJSIP/trunk_"):
+        return "inbound"
+    if dstchannel.startswith("PJSIP/trunk_"):
+        return "outbound"
+    return "internal"
+
+
+def _int_or_none(value) -> int | None:
+    try:
+        return int(value) if value not in (None, "") else None
+    except (TypeError, ValueError):
+        return None
+
+
+def store_cdr(event: dict) -> CallRecord:
+    """Converte um evento AMI 'Cdr' em registro no banco."""
+    channel = event.get("Channel", "") or ""
+    dstchannel = event.get("DestinationChannel", "") or ""
+    campaign_id = _int_or_none(event.get("CampaignId"))
+    with SessionLocal() as db:
+        tenant_id = None
+        account = event.get("AccountCode")
+        if account:
+            tenant_id = db.scalar(select(Tenant.id).where(Tenant.slug == account))
+        rec = CallRecord(
+            tenant_id=tenant_id,
+            uniqueid=event.get("UniqueID", ""),
+            linkedid=event.get("LinkedID") or event.get("UniqueID"),
+            start=_parse_ts(event.get("StartTime")),
+            answer=_parse_ts(event.get("AnswerTime")),
+            end=_parse_ts(event.get("EndTime")),
+            src=event.get("Source"),
+            dst=event.get("Destination"),
+            callerid=event.get("CallerID"),
+            direction=infer_direction(channel, dstchannel, campaign_id),
+            channel=channel[:128],
+            dstchannel=dstchannel[:128],
+            context=event.get("DestinationContext"),
+            lastapp=event.get("LastApplication"),
+            duration=_int_or_none(event.get("Duration")) or 0,
+            billsec=_int_or_none(event.get("BillableSeconds")) or 0,
+            disposition=event.get("Disposition"),
+            recording=event.get("UserField") or None,
+            campaign_id=campaign_id,
+            contact_id=_int_or_none(event.get("ContactId")),
+        )
+        db.add(rec)
+        db.commit()
+        return rec
+
+
+def register_handlers(ami: AMIClient) -> None:
+    import asyncio
+
+    async def on_cdr(event: dict) -> None:
+        await asyncio.to_thread(store_cdr, event)
+
+    ami.on_event("Cdr", on_cdr)

@@ -1,0 +1,147 @@
+import json
+from datetime import date, datetime, timezone
+
+import httpx
+
+from app.db import SessionLocal
+from app.dialer import engine as dialer
+from app.integrations import ixc
+from app.models import Campaign, CampaignContact, IxcIntegration
+
+
+def test_normalize_phone():
+    assert ixc.normalize_phone("(11) 99999-8888") == "11999998888"
+    assert ixc.normalize_phone("+55 11 3333-4444") == "1133334444"
+    assert ixc.normalize_phone("011 99999-8888") == "11999998888"
+    assert ixc.normalize_phone("99999-8888") is None  # sem DDD
+    assert ixc.normalize_phone("11 89999-8888") is None  # celular sem 9
+    assert ixc.normalize_phone("") is None
+
+
+def test_in_schedule():
+    c = Campaign(schedule_days=[1, 2, 3, 4, 5], schedule_start="08:00", schedule_end="18:00")
+    # 2026-12-02 é quarta; 13:00 UTC = 10:00 em São Paulo
+    assert dialer.in_schedule(c, datetime(2026, 12, 2, 13, 0, tzinfo=timezone.utc))
+    assert not dialer.in_schedule(c, datetime(2026, 12, 2, 22, 0, tzinfo=timezone.utc))  # 19h
+    assert not dialer.in_schedule(c, datetime(2026, 12, 6, 13, 0, tzinfo=timezone.utc))  # domingo
+
+
+def _fake_ixc(monkeypatch, invoices, clients):
+    calls = []
+
+    def handler(request: httpx.Request):
+        body = json.loads(request.content)
+        calls.append((request.url.path, body, request.headers.get("ixcsoft")))
+        if request.url.path.endswith("/fn_areceber"):
+            return httpx.Response(200, json={"page": body["page"], "total": str(len(invoices)), "registros": invoices})
+        cid = body["query"]
+        rows = [clients[cid]] if cid in clients else []
+        return httpx.Response(200, json={"page": "1", "total": str(len(rows)), "registros": rows})
+
+    transport = httpx.MockTransport(handler)
+    monkeypatch.setattr(ixc.IxcClient, "_client", lambda self: httpx.Client(headers=self.headers, transport=transport))
+    return calls
+
+
+def test_ixc_debtors(monkeypatch):
+    invoices = [
+        {"id": "1", "id_cliente": "10", "data_vencimento": "2026-10-10", "valor": "99.90", "valor_aberto": "99.90"},
+        {"id": "2", "id_cliente": "10", "data_vencimento": "2026-11-10", "valor": "99.90", "valor_aberto": "50.00"},
+        {"id": "3", "id_cliente": "20", "data_vencimento": "2026-11-01", "valor": "10.00"},
+        {"id": "4", "id_cliente": "30", "data_vencimento": "2026-11-01", "valor": "300.00"},
+    ]
+    clients = {
+        "10": {"id": "10", "razao": "João da Silva", "cnpj_cpf": "123", "telefone_celular": "(11) 98888-7777", "fone": "1133334444"},
+        "20": {"id": "20", "razao": "Maria", "telefone_celular": "11977776666"},
+        "30": {"id": "30", "razao": "Sem telefone", "telefone_celular": ""},
+    }
+    calls = _fake_ixc(monkeypatch, invoices, clients)
+    client = ixc.IxcClient("https://ixc.exemplo.com.br/", "7", "tok")
+    debtors = client.fetch_debtors(ixc.IxcFilters(min_amount=20), today=date(2026, 12, 2))
+    assert [d.client_id for d in debtors] == ["10"]  # 20 abaixo do mínimo, 30 sem telefone
+    d = debtors[0]
+    assert d.amount_due == 149.90 and d.oldest_due_date == "2026-10-10"
+    assert d.phones == ["11988887777", "1133334444"]
+    path, body, header = calls[0]
+    assert path == "/webservice/v1/fn_areceber" and header == "listar"
+    assert body["qtype"] == "fn_areceber.status" and body["query"] == "A"
+    grid = json.loads(body["grid_param"])
+    assert {"TB": "fn_areceber.data_vencimento", "OP": "<=", "P": "2026-11-27"} in grid
+
+
+def test_sync_campaign_and_results(client, admin, tenant, monkeypatch):
+    invoices = [{"id": "1", "id_cliente": "10", "data_vencimento": "2026-10-10", "valor": "80"}]
+    clients = {"10": {"id": "10", "razao": "João", "telefone_celular": "11988887777", "whatsapp": "11977776666"}}
+    _fake_ixc(monkeypatch, invoices, clients)
+    with SessionLocal() as db:
+        db.add(IxcIntegration(tenant_id=tenant["id"], base_url="https://ixc.x", user_id="1", token="t"))
+        db.commit()
+    trunk = client.post("/api/trunks", json={"name": "T", "host": "sip.x.com", "registration": False}, headers=admin).json()
+    camp = client.post(
+        "/api/campaigns",
+        json={"name": "Cobrança", "trunk_id": trunk["id"], "max_channels": 2,
+              "flow": {"mode": "ivr", "options": [{"digit": "1", "action": "transfer", "dest_type": "queue", "dest_value": "600", "result": "transferred"}]}},
+        headers=admin,
+    )
+    assert camp.status_code == 201, camp.text
+    cid = camp.json()["id"]
+    r = client.post(f"/api/campaigns/{cid}/sync-ixc", headers=admin)
+    assert r.status_code == 200, r.text
+    assert r.json()["importados"] == 1
+
+    contacts = client.get(f"/api/campaigns/{cid}/contacts", headers=admin).json()["items"]
+    contact_id = contacts[0]["id"]
+
+    # não atendeu -> reagenda e troca de telefone
+    dialer.DialerEngine.record_result(contact_id, "no_answer")
+    with SessionLocal() as db:
+        c = db.get(CampaignContact, contact_id)
+        assert c.status == "no_answer" and c.phone_index == 1 and c.next_attempt_at is not None
+    # tecla 1 -> transferido (final)
+    dialer.DialerEngine.record_result(contact_id, "transferred", "1")
+    with SessionLocal() as db:
+        c = db.get(CampaignContact, contact_id)
+        assert c.status == "transferred" and c.last_dtmf == "1"
+
+    # cliente pagou: some da lista do IXC
+    _fake_ixc(monkeypatch, [], {})
+    with SessionLocal() as db:
+        db.get(CampaignContact, contact_id).status = "pending"
+        db.commit()
+    assert client.post(f"/api/campaigns/{cid}/sync-ixc", headers=admin).json()["baixados_como_pagos"] == 1
+
+    # dialplan da campanha gerado
+    from .conftest import TMP
+    dp = (TMP / "conf" / "extensions_pabx.conf").read_text()
+    assert f"[dialer-c{cid}]" in dp
+    assert f"exten => 1,1,UserEvent(DialerResult,CampaignId: {cid},ContactId: ${{CONTACT_ID}},Result: transferred,Digit: 1)" in dp
+    assert "CHANNEL(hangup_handler_push)=dialer-hangup,s,1(" in dp
+
+    # start / pause
+    assert client.post(f"/api/campaigns/{cid}/start", headers=admin).json()["status"] == "running"
+    assert client.post(f"/api/campaigns/{cid}/pause", headers=admin).json()["status"] == "paused"
+
+
+def test_pick_jobs_respects_limits(client, admin, tenant):
+    trunk = client.post("/api/trunks", json={"name": "T", "host": "sip.x.com", "dial_prefix": "0"}, headers=admin).json()
+    cid = client.post(
+        "/api/campaigns",
+        json={"name": "C", "trunk_id": trunk["id"], "max_channels": 2, "schedule_days": [1, 2, 3, 4, 5, 6, 7],
+              "schedule_start": "00:00", "schedule_end": "23:59", "source": "manual"},
+        headers=admin,
+    ).json()["id"]
+    for i in range(5):
+        client.post(f"/api/campaigns/{cid}/contacts", json={"name": f"C{i}", "phones": [f"1199999000{i}"]}, headers=admin)
+    client.post(f"/api/campaigns/{cid}/start", headers=admin)
+
+    class FakeAmi:
+        connected = True
+
+        def on_event(self, *a):
+            pass
+
+    eng = dialer.DialerEngine(FakeAmi())
+    jobs = eng._pick_jobs()
+    assert len(jobs) == 2
+    assert jobs[0]["number"] == "011999990000"
+    assert jobs[0]["endpoint"] == f"trunk_acme_{trunk['id']}"

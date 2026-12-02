@@ -33,6 +33,10 @@ class Settings(BaseSettings):
     sip_public_host: str = "sip.seudominio.com.br"
     sip_port: int = 5060
 
+    # Painel: IPs/redes autorizados a acessar o painel e a API (vírgula). Vazio = todos.
+    # Ex.: "190.111.108.146" ou "190.111.108.146,10.0.0.0/8". 127.0.0.1 é sempre permitido.
+    panel_allowed_ips: str = ""
+
     # Discador
     dialer_enabled: bool = True
     dialer_tick_seconds: float = 2.0

@@ -184,3 +184,20 @@ def test_branding_favicon_and_bundled_assets(client, root, tmp_path, monkeypatch
     # o que for enviado pelo painel tem prioridade
     client.post("/api/branding/logo?variant=dark", files={"file": ("l.svg", b"<svg/>", "image/svg+xml")}, headers=root)
     assert client.get("/api/branding").json()["logo_dark"].startswith("data:")
+
+
+def test_panel_ip_allowlist(monkeypatch):
+    import ipaddress
+
+    from fastapi.testclient import TestClient
+
+    from app import main
+
+    monkeypatch.setattr(main, "ALLOWED_NETWORKS", [ipaddress.ip_network("190.111.108.146/32")])
+    allowed = TestClient(main.app, client=("190.111.108.146", 50000))
+    blocked = TestClient(main.app, client=("203.0.113.9", 50000))
+    local = TestClient(main.app, client=("127.0.0.1", 50000))
+    assert allowed.get("/api/health").status_code == 200
+    assert blocked.get("/api/health").status_code == 403
+    assert blocked.get("/").status_code == 403
+    assert local.get("/api/health").status_code == 200

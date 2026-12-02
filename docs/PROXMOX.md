@@ -35,13 +35,17 @@ git clone -b claude/epic-ptolemy-l7scpu https://github.com/FelpLuis/PABXPROV.git
 ```
 
 ```bash
-cd /root/PABXPROV && EXTERNAL_IP=SEU_IP_PUBLICO SIP_PUBLIC_HOST=sip.seudominio.com.br ADMIN_EMAIL=seu@email.com bash install/install.sh
+cd /root/PABXPROV && EXTERNAL_IP=SEU_IP_PUBLICO PANEL_ALLOWED_IPS=SEU_IP_DE_ACESSO ADMIN_EMAIL=seu@email.com bash install/install.sh
 ```
 
 No final o script mostra o endereço do painel, o login e a **senha gerada** do administrador.
 Toda a configuração fica em `/etc/pabx/pabx.env`.
 
 - `EXTERNAL_IP`: IP público pelo qual ramais e operadoras chegam ao servidor. Se ficar vazio, o script detecta.
+- `PANEL_ALLOWED_IPS`: IPs ou redes que podem abrir o painel, separados por vírgula. Qualquer outro IP recebe
+  "acesso não autorizado". Use `all` para liberar todos.
+- `PANEL_PORT`: porta do painel. O padrão é **48443**, com **HTTPS** e certificado autoassinado.
+  Na primeira vez o navegador pede para confirmar o certificado. `PANEL_TLS=0` desliga o HTTPS (não recomendado).
 - `LOCAL_NET`: rede interna (detectada automaticamente). Informe mais de uma separando por vírgula, se precisar
   (ex.: `LOCAL_NET=192.168.10.0/24,10.8.0.0/16`).
 
@@ -53,14 +57,42 @@ Se o servidor tem IP privado atrás de um roteador ou firewall (o mais comum no 
 |---|---|---|
 | 5060 | UDP e TCP | SIP (ramais e operadoras) |
 | 10000–20000 | UDP | Áudio (RTP) |
-| 8000 | TCP | Painel (de preferência só pela VPN, ou atrás de um proxy HTTPS) |
+| 48443 | TCP | Painel HTTPS (somente dos IPs autorizados) |
 
 O `EXTERNAL_IP` precisa ser o IP público desse encaminhamento. Se ele estiver errado, a ligação completa mas fica
 **sem áudio** ou com áudio de um lado só.
 
 Se a operadora (tronco SIP) entrega por uma rede privada ou VPN, inclua essa rede em `LOCAL_NET`.
 
-Firewall do Proxmox: se estiver ativo no container, libere as mesmas portas em **Firewall → Add**.
+### Firewall do Proxmox
+
+O arquivo [`install/proxmox-firewall.fw`](../install/proxmox-firewall.fw) traz as regras prontas:
+- painel (48443) e SSH (22) liberados **somente** para o IP autorizado;
+- SIP (5060) e áudio (10000–20000) abertos;
+- todo o resto bloqueado.
+
+No **host Proxmox**, troque `<ID>` pelo número do container (ex.: 105):
+
+```bash
+cp install/proxmox-firewall.fw /etc/pve/firewall/<ID>.fw
+```
+
+Ou cadastre as mesmas regras em **<container> → Firewall → Add**. As regras só valem com o firewall ligado em três
+níveis: **Datacenter → Firewall → Options → Firewall: Yes**, **<container> → Firewall → Options → Firewall: Yes** e
+`Firewall: Yes` na placa de rede (net0).
+
+> Antes de ligar o firewall no **Datacenter**, confirme que o acesso à interface do Proxmox (porta 8006) e ao SSH
+> do host continua liberado para a sua rede. Caso contrário, você pode perder o acesso ao próprio Proxmox.
+
+Mesmo sem o firewall do Proxmox, o painel já recusa IPs fora de `PANEL_ALLOWED_IPS`.
+
+Para trocar depois os IPs autorizados ou a porta, rode o instalador de novo:
+
+```bash
+cd /root/PABXPROV && PANEL_ALLOWED_IPS=190.111.108.146,OUTRO_IP bash install/install.sh
+```
+
+O instalador também ativa o **fail2ban**, que bloqueia por 1 hora quem errar a senha SIP 5 vezes.
 
 ## 4. Operação do dia a dia
 

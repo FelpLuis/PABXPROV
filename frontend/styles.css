@@ -80,6 +80,7 @@ code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 1
 /* ---------------------------------------------------------------- marca */
 .brand-mark { display: inline-flex; align-items: center; gap: 10px; text-decoration: none; color: inherit; min-width: 0; }
 .brand-mark img { max-height: 36px; max-width: 170px; object-fit: contain; display: block; }
+.brand-icon { width: 36px; height: 36px; border-radius: 10px; object-fit: contain; flex-shrink: 0; }
 .brand-logo-fallback { width: 36px; height: 36px; border-radius: 10px; display: grid; place-items: center; flex-shrink: 0;
   background: linear-gradient(135deg, var(--brand), var(--accent)); color: #fff; box-shadow: 0 6px 14px -6px var(--brand); }
 .brand-logo-fallback svg { width: 22px; height: 22px; stroke: #fff; fill: none; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }

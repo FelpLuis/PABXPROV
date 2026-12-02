@@ -20,7 +20,7 @@ const ROLE_LABEL = { superadmin: "Revendedor", admin: "Administrador", superviso
 // ---------------------------------------------------------------- identidade visual
 const BRAND_DEFAULT = {
   company_name: "UPDOWN Telecom", product_name: "PABX em Nuvem", tagline: "Telefonia em nuvem para o seu negócio",
-  primary_color: "#1650d8", accent_color: "#0fb5ae", sidebar_color: "#0b1530", logo: null, logo_dark: null,
+  primary_color: "#1650d8", accent_color: "#0fb5ae", sidebar_color: "#0b1530", logo: null, logo_dark: null, favicon: null,
   support_phone: "", support_email: "", website: "",
 };
 state.branding = { ...BRAND_DEFAULT, ...(JSON.parse(localStorage.getItem("pabx_branding") || "null") || {}) };
@@ -29,7 +29,8 @@ function brandMark(variant) {
   const b = state.branding;
   const logo = variant === "dark" ? (b.logo_dark || b.logo) : (b.logo || b.logo_dark);
   if (logo) return `<span class="brand-mark"><img src="${esc(logo)}" alt="${esc(b.company_name)}"></span>`;
-  return `<span class="brand-mark"><span class="brand-logo-fallback"><svg viewBox="0 0 24 24"><use href="#i-logo"/></svg></span>
+  const symbol = b.favicon ? `<img class="brand-icon" src="${esc(b.favicon)}" alt="">` : `<span class="brand-logo-fallback"><svg viewBox="0 0 24 24"><use href="#i-logo"/></svg></span>`;
+  return `<span class="brand-mark">${symbol}
     <span class="brand-text"><b>${esc(b.company_name)}</b><span>${esc(b.product_name)}</span></span></span>`;
 }
 
@@ -50,9 +51,10 @@ function applyBranding(b) {
   $("#login-support").textContent = contact ? `Suporte: ${contact}` : "";
   $("#login-foot").textContent = `© ${new Date().getFullYear()} ${b.company_name}`;
   $("#sidebar-foot").innerHTML = `${esc(b.company_name)}${contact ? `<br>${esc(contact)}` : ""}${b.website ? `<br><a href="${esc(b.website)}" target="_blank" rel="noopener">${esc(b.website.replace(/^https?:\/\//, ""))}</a>` : ""}`;
-  // favicon: logo enviado ou o símbolo nas cores da marca
-  const fav = b.logo || `data:image/svg+xml,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><rect width="24" height="24" rx="6" fill="${b.primary_color}"/><path d="M7 15V5M7 5 3.5 8.5M7 5l3.5 3.5M17 9v10m0 0-3.5-3.5M17 19l3.5-3.5" stroke="#fff" stroke-width="2.2" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>`)}`;
+  // favicon: ícone da marca; sem ele, o símbolo padrão nas cores da marca (o logo horizontal distorce)
+  const fav = b.favicon || `data:image/svg+xml,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><rect width="24" height="24" rx="6" fill="${b.primary_color}"/><path d="M7 15V5M7 5 3.5 8.5M7 5l3.5 3.5M17 9v10m0 0-3.5-3.5M17 19l3.5-3.5" stroke="#fff" stroke-width="2.2" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>`)}`;
   $("#favicon").setAttribute("href", fav);
+  $("#apple-icon").setAttribute("href", fav);
 }
 
 async function loadBranding() {
@@ -983,13 +985,13 @@ pages.branding = async (el) => {
     { name: "website", label: "Site", placeholder: "https://www.suaempresa.com.br" },
   ];
   const logoBox = (variant, label, bg) => {
-    const src = variant === "dark" ? b.logo_dark : b.logo;
+    const src = { light: b.logo, dark: b.logo_dark, icon: b.favicon }[variant];
     return `<div style="background:${bg}"><div style="display:grid;gap:10px;justify-items:center;text-align:center">
-      ${src ? `<img src="${esc(src)}" alt="logo ${variant}">` : `<span class="muted" style="${variant === "dark" ? "color:#c8d0e0" : ""}">Sem logo — usando o símbolo padrão</span>`}
+      ${src ? `<img src="${esc(src)}" alt="logo ${variant}">` : `<span class="muted" style="${variant === "dark" ? "color:#c8d0e0" : ""}">${variant === "icon" ? "Sem ícone — usando o símbolo padrão" : "Sem logo — usando o símbolo padrão"}</span>`}
       <span style="font-size:12px;${variant === "dark" ? "color:#c8d0e0" : ""}">${label}</span>
       <span style="display:flex;gap:6px;flex-wrap:wrap;justify-content:center">
-        <label class="btn small" style="flex-direction:row">${ic("upload", "sm")}Enviar<input type="file" accept="image/png,image/svg+xml,image/jpeg,image/webp" data-logo="${variant}" hidden></label>
-        ${src ? `<button class="btn small danger" data-rmlogo="${variant}">${ic("trash", "sm")}</button>` : ""}
+        <label class="btn small" style="flex-direction:row">${ic("upload", "sm")}Enviar<input type="file" accept="image/png,image/svg+xml,image/jpeg,image/webp,image/x-icon,.ico" data-logo="${variant}" hidden></label>
+        ${src && src.startsWith("data:") ? `<button class="btn small danger" data-rmlogo="${variant}" aria-label="Remover">${ic("trash", "sm")}</button>` : ""}
       </span></div></div>`;
   };
   el.innerHTML = `${pageHead("Identidade visual", "Logo, cores e contatos exibidos no painel e na tela de login de todos os clientes")}
@@ -1000,8 +1002,8 @@ pages.branding = async (el) => {
         <div class="form-actions"><button type="button" class="btn" data-reset>Restaurar padrão</button><button class="btn primary">${ic("check")}Salvar identidade</button></div>
       </form>
       <div class="stack">
-        <div class="card"><div class="card-head"><div><h3>Logotipo</h3><div class="sub">PNG, SVG, JPG ou WEBP até 512 KB · fundo transparente recomendado</div></div></div>
-          <div class="preview-logo">${logoBox("light", "Versão para fundo claro", "var(--surface)")}${logoBox("dark", "Versão para fundo escuro (menu)", "var(--sidebar-bg)")}</div>
+        <div class="card"><div class="card-head"><div><h3>Logotipo</h3><div class="sub">SVG ou PNG transparente até 512 KB · logos horizontais e um ícone quadrado (mín. 256×256) para o favicon</div></div></div>
+          <div class="preview-logo">${logoBox("light", "Logo para fundo claro", "var(--surface)")}${logoBox("dark", "Logo para fundo escuro (menu e login)", "var(--sidebar-bg)")}${logoBox("icon", "Ícone quadrado (favicon da aba)", "var(--surface-2)")}</div>
         </div>
         <div class="card"><h3>Pré-visualização</h3><p class="muted" style="margin:6px 0 14px">As cores são aplicadas ao vivo enquanto você edita.</p>
           <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center"><button class="btn primary" type="button">Botão principal</button><button class="btn" type="button">Secundário</button><span class="badge brand">Destaque</span><span class="badge ok"><span class="dot"></span>Online</span></div>

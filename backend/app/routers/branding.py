@@ -1,5 +1,6 @@
 """Identidade visual do painel (white-label): nome, cores, logo e contatos."""
 import base64
+from pathlib import Path
 
 from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
 from pydantic import BaseModel, Field
@@ -23,12 +24,28 @@ DEFAULTS = {
     "sidebar_color": "#0b1530",
     "logo": None,
     "logo_dark": None,
+    "favicon": None,
     "support_phone": "",
     "support_email": "",
     "website": "",
 }
 MAX_LOGO_BYTES = 512 * 1024
-LOGO_TYPES = {"image/png", "image/svg+xml", "image/jpeg", "image/webp"}
+LOGO_TYPES = {"image/png", "image/svg+xml", "image/jpeg", "image/webp", "image/x-icon", "image/vnd.microsoft.icon"}
+VARIANT_KEYS = {"light": "logo", "dark": "logo_dark", "icon": "favicon"}
+# Marca embutida na instalação: coloque os arquivos oficiais em frontend/brand/
+# (logo.svg|png, logo-dark.svg|png, favicon.svg|png|ico). O que for enviado pelo painel tem prioridade.
+BRAND_DIR = Path(__file__).resolve().parents[3] / "frontend" / "brand"
+BRAND_FILES = {"logo": "logo", "logo_dark": "logo-dark", "favicon": "favicon"}
+
+
+def _bundled_assets() -> dict:
+    found = {}
+    for key, stem in BRAND_FILES.items():
+        for ext in ("svg", "png", "webp", "jpg", "ico"):
+            if (BRAND_DIR / f"{stem}.{ext}").is_file():
+                found[key] = f"/static/brand/{stem}.{ext}"
+                break
+    return found
 
 
 class BrandingIn(BaseModel):
@@ -45,7 +62,8 @@ class BrandingIn(BaseModel):
 
 def get_branding(db: Session) -> dict:
     row = db.get(Setting, "branding")
-    return {**DEFAULTS, **(row.value if row else {})}
+    saved = {k: v for k, v in (row.value if row else {}).items() if v is not None}
+    return {**DEFAULTS, **_bundled_assets(), **saved}
 
 
 def _save(db: Session, data: dict) -> dict:
@@ -77,20 +95,22 @@ def upload_logo(
     user: User = Depends(require_superadmin),
     db: Session = Depends(get_db),
 ):
-    """variant=light (fundo claro) ou dark (fundo escuro / menu lateral)."""
-    if variant not in ("light", "dark"):
-        raise HTTPException(422, "variant deve ser light ou dark")
+    """variant=light (fundo claro), dark (fundo escuro / menu) ou icon (favicon quadrado)."""
+    if variant not in VARIANT_KEYS:
+        raise HTTPException(422, "variant deve ser light, dark ou icon")
     if file.content_type not in LOGO_TYPES:
-        raise HTTPException(422, "Envie PNG, SVG, JPG ou WEBP")
+        raise HTTPException(422, "Envie PNG, SVG, JPG, WEBP ou ICO")
     content = file.file.read(MAX_LOGO_BYTES + 1)
     if len(content) > MAX_LOGO_BYTES:
         raise HTTPException(422, "Logo deve ter no máximo 512 KB")
     data_url = f"data:{file.content_type};base64,{base64.b64encode(content).decode()}"
-    key = "logo" if variant == "light" else "logo_dark"
+    key = VARIANT_KEYS[variant]
     audit(db, user, None, "branding.logo", variant)
     return _save(db, {key: data_url})
 
 
 @router.delete("/logo")
 def delete_logo(variant: str = "light", user: User = Depends(require_superadmin), db: Session = Depends(get_db)):
-    return _save(db, {"logo" if variant == "light" else "logo_dark": None})
+    if variant not in VARIANT_KEYS:
+        raise HTTPException(422, "variant deve ser light, dark ou icon")
+    return _save(db, {VARIANT_KEYS[variant]: None})

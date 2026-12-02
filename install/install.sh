@@ -113,8 +113,22 @@ if ! runuser -u postgres -- psql -tAc "select 1 from pg_roles where rolname='pab
 else
   runuser -u postgres -- psql -q -c "alter role pabx password '${DB_PASS}'"
 fi
-runuser -u postgres -- psql -tAc "select 1 from pg_database where datname='pabx'" | grep -q 1 \
-  || runuser -u postgres -- createdb -O pabx pabx
+# banco sempre em UTF-8 (alguns clusters são criados como SQL_ASCII)
+DB_ENC="$(runuser -u postgres -- psql -tAc "select pg_encoding_to_char(encoding) from pg_database where datname='pabx'" | tr -d '[:space:]')"
+if [ -n "$DB_ENC" ] && [ "$DB_ENC" != "UTF8" ]; then
+  TABLES="$(runuser -u postgres -- psql -d pabx -tAc "select count(*) from pg_tables where schemaname='public'" | tr -d '[:space:]')"
+  if [ "$TABLES" = 0 ]; then
+    log "Recriando o banco pabx em UTF-8 (estava $DB_ENC e vazio)"
+    runuser -u postgres -- dropdb pabx
+    DB_ENC=""
+  else
+    log "aviso: o banco pabx está em $DB_ENC (a API força UTF-8 na conexão)"
+  fi
+fi
+if [ -z "$DB_ENC" ]; then
+  runuser -u postgres -- createdb -O pabx -E UTF8 -T template0 --lc-collate=C.UTF-8 --lc-ctype=C.UTF-8 pabx 2>/dev/null \
+    || runuser -u postgres -- createdb -O pabx -E UTF8 -T template0 --lc-collate=C --lc-ctype=C pabx
+fi
 # usa a porta real do PostgreSQL local (pode não ser 5432 se houver outro banco/Docker na máquina)
 DB_PORT="$(runuser -u postgres -- psql -tAc "show port" | tr -d '[:space:]')"
 [[ "$DB_PORT" =~ ^[0-9]+$ ]] || die "não foi possível descobrir a porta do PostgreSQL local (veja: pg_lsclusters)"

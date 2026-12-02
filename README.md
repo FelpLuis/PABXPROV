@@ -10,7 +10,7 @@ direto do **IXC Provedor**.
 | Central telefônica | Asterisk 20 (PJSIP) |
 | API + painel | Python (FastAPI) + SPA em JavaScript puro |
 | Banco de dados | PostgreSQL 16 |
-| Implantação | Nativa em Ubuntu 24.04 (VM/LXC Proxmox) ou Docker Compose |
+| Implantação | Nativa em Ubuntu 22.04/24.04 (VM/LXC Proxmox) ou Docker Compose |
 
 ## Funcionalidades
 
@@ -77,7 +77,7 @@ direto do **IXC Provedor**.
 
 ## Instalação no Proxmox / sem Docker (recomendado)
 
-Em uma VM ou container LXC **Ubuntu 24.04**:
+Em uma VM ou container LXC **Ubuntu 22.04 ou 24.04**:
 
 ```bash
 git clone -b claude/epic-ptolemy-l7scpu https://github.com/FelpLuis/PABXPROV.git /root/PABXPROV

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # =============================================================================
-# PABX Cloud - instalação nativa (sem Docker) para Ubuntu 24.04
+# PABX Cloud - instalação nativa (sem Docker) para Ubuntu 22.04 ou 24.04
 # Funciona em VM ou container LXC do Proxmox.
 #
 # Uso (como root, dentro da pasta do projeto):
@@ -35,7 +35,8 @@ die() { echo -e "\e[1;31mERRO:\e[0m $*" >&2; exit 1; }
 
 [ "$(id -u)" -eq 0 ] || die "execute como root (sudo bash install/install.sh)"
 . /etc/os-release
-[ "${ID}" = "ubuntu" ] || die "use Ubuntu 24.04 (o Debian 12 não tem o pacote do Asterisk)"
+[ "${ID}" = "ubuntu" ] || die "use Ubuntu 22.04 ou 24.04 (o Debian 12 não tem o pacote do Asterisk)"
+case "${VERSION_ID}" in 22.04|24.04) ;; *) log "aviso: testado em Ubuntu 22.04 e 24.04 (este é ${VERSION_ID})";; esac
 [ -f "$SRC_DIR/backend/app/main.py" ] || die "rode o script a partir da pasta do projeto"
 
 # -----------------------------------------------------------------------------
@@ -114,6 +115,18 @@ else
 fi
 runuser -u postgres -- psql -tAc "select 1 from pg_database where datname='pabx'" | grep -q 1 \
   || runuser -u postgres -- createdb -O pabx pabx
+# usa a porta real do PostgreSQL local (pode não ser 5432 se houver outro banco/Docker na máquina)
+DB_PORT="$(runuser -u postgres -- psql -tAc "show port" | tr -d '[:space:]')"
+[[ "$DB_PORT" =~ ^[0-9]+$ ]] || die "não foi possível descobrir a porta do PostgreSQL local (veja: pg_lsclusters)"
+sed -i -E "s#^(PABX_DATABASE_URL=.*@127\.0\.0\.1:)[0-9]+(/pabx)#\1${DB_PORT}\2#" "$ENV_FILE"
+PABX_DATABASE_URL="$(grep '^PABX_DATABASE_URL=' "$ENV_FILE" | cut -d= -f2-)"
+if ! PGPASSWORD="$DB_PASS" psql -h 127.0.0.1 -p "$DB_PORT" -U pabx -d pabx -tAc "select 1" >/dev/null 2>&1; then
+  echo
+  ss -ltnp 2>/dev/null | grep -E ":${DB_PORT}\b" || true
+  die "não foi possível entrar no PostgreSQL em 127.0.0.1:${DB_PORT} com o usuário pabx.
+       Verifique o pg_hba.conf do cluster (veja: pg_lsclusters) e o processo na linha acima."
+fi
+log "PostgreSQL local na porta ${DB_PORT}"
 
 # -----------------------------------------------------------------------------
 log "Instalando a aplicação em $APP_DIR"
@@ -165,6 +178,12 @@ if [ "$PANEL_TLS" = 1 ]; then
 fi
 
 log "Criando serviço pabx-api (porta $PANEL_PORT, $SCHEME)"
+# a porta do painel precisa estar livre (ou já ser do próprio pabx-api)
+systemctl stop pabx-api >/dev/null 2>&1 || true
+if ss -ltn 2>/dev/null | awk '{print $4}' | grep -Eq "[:.]${PANEL_PORT}\$"; then
+  ss -ltnp 2>/dev/null | grep -E "[:.]${PANEL_PORT}\b" || true
+  die "a porta ${PANEL_PORT} já está em uso por outro serviço (veja acima). Rode de novo com outra porta, ex.: PANEL_PORT=$((PANEL_PORT + 1))"
+fi
 cat > /etc/systemd/system/pabx-api.service <<EOF
 [Unit]
 Description=PABX Cloud - API, painel e discador
@@ -209,7 +228,12 @@ for _ in $(seq 1 30); do
   curl -kfsS "$SCHEME://127.0.0.1:$PANEL_PORT/api/health" >/dev/null 2>&1 && break
   sleep 1
 done
-curl -kfsS "$SCHEME://127.0.0.1:$PANEL_PORT/api/health" >/dev/null || die "painel não respondeu: journalctl -u pabx-api -n 50"
+if ! curl -kfsS "$SCHEME://127.0.0.1:$PANEL_PORT/api/health" >/dev/null 2>&1; then
+  echo; echo "----- últimas linhas do log do painel (pabx-api) -----"
+  journalctl -u pabx-api -n 40 --no-pager 2>/dev/null | tail -40
+  echo "------------------------------------------------------"
+  die "o painel não subiu. Copie as linhas acima e envie para análise."
+fi
 
 echo
 echo "=============================================================="

@@ -1,10 +1,10 @@
 # Instalação no Proxmox (sem Docker)
 
-O PABX Cloud roda nativamente em **Ubuntu 24.04**, numa VM ou em um container LXC do Proxmox.
+O PABX Cloud roda nativamente em **Ubuntu 22.04 ou 24.04**, numa VM ou em um container LXC do Proxmox.
 O script `install/install.sh` instala e configura tudo: Asterisk 20, PostgreSQL, a API/painel
 (serviço systemd `pabx-api`) e o discador.
 
-> Use Ubuntu 24.04. O Debian 12 não traz o pacote do Asterisk.
+> Use Ubuntu 22.04 ou 24.04 (recomendado). O Debian 12 não traz o pacote do Asterisk.
 
 ## 1. Criar o servidor no Proxmox
 

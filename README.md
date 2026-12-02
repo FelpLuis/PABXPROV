@@ -19,6 +19,12 @@ direto do **IXC Provedor**.
 - Visão da revenda: empresas ativas, ramais, chamadas, receita mensal. Suspender uma empresa bloqueia o login dela.
 - Diagnóstico do Asterisk (registros, contatos, canais) e reaplicação da configuração.
 
+**Painel e identidade visual**
+- Painel moderno e responsivo (computador, tablet e celular), com modo claro/escuro.
+- Identidade visual configurável em *Revenda › Identidade visual*: nome, logotipo (versões para fundo claro e escuro),
+  cores principal/destaque/menu, frase da tela de login e contatos de suporte — aplicados em todo o painel e no login.
+  Vem configurado como **UPDOWN Telecom**.
+
 **PABX (por empresa)**
 - Ramais SIP (criação em lote, senha gerada, dados para configurar o aparelho/softphone, WebRTC opcional).
 - Um ou **vários troncos SIP** por empresa (com registro ou por IP), limite de canais, prefixo de discagem e bina.

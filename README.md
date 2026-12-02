@@ -10,7 +10,7 @@ direto do **IXC Provedor**.
 | Central telefônica | Asterisk 20 (PJSIP) |
 | API + painel | Python (FastAPI) + SPA em JavaScript puro |
 | Banco de dados | PostgreSQL 16 |
-| Implantação | Docker Compose |
+| Implantação | Nativa em Ubuntu 24.04 (VM/LXC Proxmox) ou Docker Compose |
 
 ## Funcionalidades
 
@@ -69,7 +69,22 @@ direto do **IXC Provedor**.
 - O Asterisk envia cada CDR como evento AMI; a API grava no PostgreSQL. Gravações ficam em
   `/var/spool/asterisk/monitor/<empresa>/AAAA/MM/DD/`.
 
-## Instalação (servidor em nuvem)
+## Instalação no Proxmox / sem Docker (recomendado)
+
+Em uma VM ou container LXC **Ubuntu 24.04**:
+
+```bash
+git clone -b claude/epic-ptolemy-l7scpu https://github.com/FelpLuis/PABXPROV.git /root/PABXPROV
+```
+
+```bash
+cd /root/PABXPROV && EXTERNAL_IP=SEU_IP_PUBLICO bash install/install.sh
+```
+
+O script instala Asterisk, PostgreSQL e o painel como serviços systemd e mostra o login gerado.
+Guia completo (criação do LXC, NAT/portas, backup, HA no cluster): **[docs/PROXMOX.md](docs/PROXMOX.md)**.
+
+## Instalação alternativa com Docker Compose
 
 Requisitos: VPS Linux com IP público (2 vCPU / 2 GB RAM atendem dezenas de ramais), Docker e Docker Compose.
 

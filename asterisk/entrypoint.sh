@@ -9,10 +9,10 @@ AMI_SECRET="${AMI_SECRET:?defina AMI_SECRET}"
 
 for f in /opt/pabx-conf/*.conf; do
   sed -e "s#__EXTERNAL_IP__#${EXTERNAL_IP}#g" \
-      -e "s#__LOCAL_NET__#${LOCAL_NET}#g" \
       -e "s#__AMI_USER__#${AMI_USER}#g" \
       -e "s#__AMI_SECRET__#${AMI_SECRET}#g" \
-      "$f" > "/etc/asterisk/$(basename "$f")"
+      "$f" | awk -v nets="$LOCAL_NET" '/__LOCAL_NET__/ { n = split(nets, a, ","); for (i = 1; i <= n; i++) { line = $0; sub(/__LOCAL_NET__/, a[i], line); print line } next } { print }' \
+    > "/etc/asterisk/$(basename "$f")"
 done
 
 # Arquivos gerados pela API (podem ainda não existir no primeiro start)

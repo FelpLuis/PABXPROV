@@ -14,7 +14,10 @@
 #   LOCAL_NET=192.168.0.0/16      rede interna/LAN do Proxmox (padrão: detectada)
 #   SIP_PUBLIC_HOST=sip.dominio   domínio/IP usado pelos ramais (padrão: EXTERNAL_IP)
 #   ADMIN_EMAIL=admin@dominio     login inicial do painel
-#   PANEL_PORT=8000               porta do painel
+#   PANEL_PORT=48443              porta do painel (padrão: 48443)
+#   PANEL_TLS=1                   1 = HTTPS com certificado autoassinado (padrão), 0 = HTTP
+#   PANEL_ALLOWED_IPS=1.2.3.4     IPs/redes que podem abrir o painel (vírgula). "all" = qualquer IP
+#   Para mudar porta/HTTPS depois, rode de novo com as variáveis (ex.: PANEL_PORT=50443 bash install/install.sh)
 # =============================================================================
 set -euo pipefail
 
@@ -22,7 +25,10 @@ SRC_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 APP_DIR=/opt/pabx
 ENV_FILE=/etc/pabx/pabx.env
 AST_ETC=/etc/asterisk
-PANEL_PORT="${PANEL_PORT:-8000}"
+# valores passados na linha de comando têm prioridade sobre o arquivo de configuração
+CLI_PANEL_PORT="${PANEL_PORT:-}"
+CLI_PANEL_TLS="${PANEL_TLS:-}"
+CLI_PANEL_ALLOWED_IPS="${PANEL_ALLOWED_IPS:-}"
 
 log() { echo -e "\e[1;32m==>\e[0m $*"; }
 die() { echo -e "\e[1;31mERRO:\e[0m $*" >&2; exit 1; }
@@ -41,6 +47,7 @@ apt-get install -y -q --no-install-recommends \
   postgresql python3 python3-venv ffmpeg tzdata ca-certificates curl iproute2 openssl rsync
 
 timedatectl set-timezone America/Sao_Paulo 2>/dev/null || ln -sf /usr/share/zoneinfo/America/Sao_Paulo /etc/localtime
+apt-get install -y -q --no-install-recommends fail2ban >/dev/null 2>&1 || true
 
 # -----------------------------------------------------------------------------
 # Configuração (gerada uma única vez)
@@ -72,13 +79,29 @@ PABX_TIMEZONE=America/Sao_Paulo
 # Usados na configuração do Asterisk
 EXTERNAL_IP=${EXTERNAL_IP}
 LOCAL_NET=${LOCAL_NET}
+# Painel web
+PANEL_PORT=${CLI_PANEL_PORT:-48443}
+PANEL_TLS=${CLI_PANEL_TLS:-1}
 EOF
   chmod 640 "$ENV_FILE"
   FIRST_INSTALL=1
 fi
+# atualiza/insere opções do painel (instalações antigas não tinham)
+set_env() { if grep -q "^$1=" "$ENV_FILE"; then sed -i "s#^$1=.*#$1=$2#" "$ENV_FILE"; else echo "$1=$2" >> "$ENV_FILE"; fi; }
+grep -q "^PANEL_PORT=" "$ENV_FILE" || set_env PANEL_PORT 48443
+grep -q "^PANEL_TLS=" "$ENV_FILE" || set_env PANEL_TLS 1
+if [ -n "$CLI_PANEL_PORT" ]; then set_env PANEL_PORT "$CLI_PANEL_PORT"; fi
+if [ -n "$CLI_PANEL_TLS" ]; then set_env PANEL_TLS "$CLI_PANEL_TLS"; fi
+grep -q "^PABX_PANEL_ALLOWED_IPS=" "$ENV_FILE" || set_env PABX_PANEL_ALLOWED_IPS ""
+if [ "$CLI_PANEL_ALLOWED_IPS" = all ]; then set_env PABX_PANEL_ALLOWED_IPS ""
+elif [ -n "$CLI_PANEL_ALLOWED_IPS" ]; then
+  [[ "$CLI_PANEL_ALLOWED_IPS" =~ ^[0-9a-fA-F.:/,]+$ ]] || die "PANEL_ALLOWED_IPS inválido: $CLI_PANEL_ALLOWED_IPS"
+  set_env PABX_PANEL_ALLOWED_IPS "$CLI_PANEL_ALLOWED_IPS"
+fi
 # shellcheck disable=SC1090
 set -a; . "$ENV_FILE"; set +a
 chgrp asterisk "$ENV_FILE"
+[[ "$PANEL_PORT" =~ ^[0-9]+$ ]] && [ "$PANEL_PORT" -ge 1024 ] && [ "$PANEL_PORT" -le 65535 ] || die "PANEL_PORT inválida: $PANEL_PORT"
 
 # -----------------------------------------------------------------------------
 log "Configurando PostgreSQL"
@@ -121,7 +144,27 @@ chown -R asterisk:asterisk "$AST_ETC" /var/spool/asterisk/monitor /var/lib/aster
 chmod 640 "$AST_ETC/manager.conf"
 
 # -----------------------------------------------------------------------------
-log "Criando serviço pabx-api"
+SCHEME=http
+TLS_ARGS=""
+if [ "$PANEL_TLS" = 1 ]; then
+  SCHEME=https
+  TLS_DIR=/etc/pabx/tls
+  if [ ! -f "$TLS_DIR/cert.pem" ]; then
+    log "Gerando certificado HTTPS autoassinado"
+    mkdir -p "$TLS_DIR"
+    SAN="IP:127.0.0.1"
+    for h in $EXTERNAL_IP $PABX_SIP_PUBLIC_HOST $(hostname -I); do
+      if [[ "$h" =~ ^[0-9.]+$ ]]; then SAN="$SAN,IP:$h"; elif [[ "$h" != *:* ]]; then SAN="$SAN,DNS:$h"; fi
+    done
+    SAN="$(tr ',' '\n' <<<"$SAN" | awk '!seen[$0]++' | paste -sd,)"
+    openssl req -x509 -newkey rsa:2048 -nodes -days 3650 -subj "/CN=${PABX_SIP_PUBLIC_HOST}" \
+      -addext "subjectAltName=$SAN" -keyout "$TLS_DIR/key.pem" -out "$TLS_DIR/cert.pem" >/dev/null 2>&1
+  fi
+  chown root:asterisk "$TLS_DIR"/*.pem && chmod 640 "$TLS_DIR"/*.pem
+  TLS_ARGS="--ssl-keyfile $TLS_DIR/key.pem --ssl-certfile $TLS_DIR/cert.pem"
+fi
+
+log "Criando serviço pabx-api (porta $PANEL_PORT, $SCHEME)"
 cat > /etc/systemd/system/pabx-api.service <<EOF
 [Unit]
 Description=PABX Cloud - API, painel e discador
@@ -133,7 +176,7 @@ User=asterisk
 Group=asterisk
 EnvironmentFile=$ENV_FILE
 WorkingDirectory=$APP_DIR/backend
-ExecStart=$APP_DIR/venv/bin/uvicorn app.main:app --host 0.0.0.0 --port $PANEL_PORT --proxy-headers
+ExecStart=$APP_DIR/venv/bin/uvicorn app.main:app --host 0.0.0.0 --port $PANEL_PORT --proxy-headers $TLS_ARGS
 Restart=always
 RestartSec=3
 
@@ -146,19 +189,33 @@ systemctl restart asterisk
 systemctl enable pabx-api >/dev/null 2>&1
 systemctl restart pabx-api
 
+# Proteção contra ataques SIP (força bruta de ramais)
+if [ -d /etc/fail2ban/jail.d ]; then
+  cat > /etc/fail2ban/jail.d/pabx.conf <<'JAIL'
+[asterisk]
+enabled  = true
+logpath  = /var/log/asterisk/messages.log
+maxretry = 5
+findtime = 10m
+bantime  = 1h
+JAIL
+  systemctl enable fail2ban >/dev/null 2>&1 || true
+  systemctl restart fail2ban >/dev/null 2>&1 || log "aviso: fail2ban não iniciou (veja: journalctl -u fail2ban)"
+fi
+
 # -----------------------------------------------------------------------------
 log "Aguardando o painel subir"
 for _ in $(seq 1 30); do
-  curl -fsS "http://127.0.0.1:$PANEL_PORT/api/health" >/dev/null 2>&1 && break
+  curl -kfsS "$SCHEME://127.0.0.1:$PANEL_PORT/api/health" >/dev/null 2>&1 && break
   sleep 1
 done
-curl -fsS "http://127.0.0.1:$PANEL_PORT/api/health" >/dev/null || die "painel não respondeu: journalctl -u pabx-api -n 50"
+curl -kfsS "$SCHEME://127.0.0.1:$PANEL_PORT/api/health" >/dev/null || die "painel não respondeu: journalctl -u pabx-api -n 50"
 
-IP_LOCAL="$(hostname -I | awk '{print $1}')"
 echo
 echo "=============================================================="
 echo " PABX Cloud instalado"
-echo "   Painel:   http://${IP_LOCAL}:${PANEL_PORT}"
+echo "   Painel:   ${SCHEME}://${EXTERNAL_IP}:${PANEL_PORT}"
+if [ "$SCHEME" = https ]; then echo "             (certificado autoassinado: o navegador pede para confirmar na 1ª vez)"; fi
 if [ "${FIRST_INSTALL:-0}" = 1 ]; then
   echo "   Login:    ${PABX_ADMIN_EMAIL}"
   echo "   Senha:    ${PABX_ADMIN_PASSWORD}   (troque após o primeiro acesso)"
@@ -166,4 +223,6 @@ fi
 echo "   SIP:      ${PABX_SIP_PUBLIC_HOST}:5060  | IP externo: ${EXTERNAL_IP} | LAN: ${LOCAL_NET}"
 echo "   Config:   ${ENV_FILE}"
 echo "   Logs:     journalctl -u pabx-api -f   |   asterisk -rvvv"
+echo "   Acesso:   ${PABX_PANEL_ALLOWED_IPS:-qualquer IP (defina PANEL_ALLOWED_IPS para restringir)}"
+echo "   Firewall: liberar ${PANEL_PORT}/tcp, 5060/udp+tcp e 10000-20000/udp"
 echo "=============================================================="

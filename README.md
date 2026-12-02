@@ -84,10 +84,11 @@ git clone -b claude/epic-ptolemy-l7scpu https://github.com/FelpLuis/PABXPROV.git
 ```
 
 ```bash
-cd /root/PABXPROV && EXTERNAL_IP=SEU_IP_PUBLICO bash install/install.sh
+cd /root/PABXPROV && EXTERNAL_IP=SEU_IP_PUBLICO PANEL_ALLOWED_IPS=SEU_IP_DE_ACESSO bash install/install.sh
 ```
 
 O script instala Asterisk, PostgreSQL e o painel como serviços systemd e mostra o login gerado.
+O painel abre em `https://SEU_IP:48443`, com HTTPS e certificado autoassinado, e só aceita os IPs de `PANEL_ALLOWED_IPS`.
 Guia completo (criação do LXC, NAT/portas, backup, HA no cluster): **[docs/PROXMOX.md](docs/PROXMOX.md)**.
 
 ## Instalação alternativa com Docker Compose

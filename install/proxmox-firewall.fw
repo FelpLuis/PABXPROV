@@ -1,0 +1,19 @@
+# Firewall do Proxmox para o container/VM do PABX
+# Copie para o host Proxmox em /etc/pve/firewall/<ID>.fw  (ex.: /etc/pve/firewall/105.fw)
+# ou cadastre as mesmas regras pela interface: <CT> > Firewall > Add.
+#
+# Painel (48443) e SSH: somente o IP autorizado. SIP e áudio: abertos (operadoras e ramais externos).
+# Para restringir também o SIP, troque as regras SIP por uma por IP de operadora/cliente.
+
+[OPTIONS]
+enable: 1
+policy_in: DROP
+policy_out: ACCEPT
+
+[RULES]
+IN ACCEPT -source 190.111.108.146 -p tcp -dport 48443 -log nolog # Painel PABX (HTTPS)
+IN ACCEPT -source 190.111.108.146 -p tcp -dport 22 -log nolog # SSH administracao
+IN ACCEPT -p udp -dport 5060 -log nolog # SIP (UDP)
+IN ACCEPT -p tcp -dport 5060 -log nolog # SIP (TCP)
+IN ACCEPT -p udp -dport 10000:20000 -log nolog # Audio RTP
+IN ACCEPT -p icmp -log nolog # Ping

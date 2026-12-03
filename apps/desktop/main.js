@@ -51,7 +51,8 @@ function createWindow() {
   win = new BrowserWindow({
     width: 340, height: 640, minWidth: 300, minHeight: 520, title: "UPDOWN Webphone", icon: ICON,
     backgroundColor: "#050816", autoHideMenuBar: true,
-    webPreferences: { preload: path.join(__dirname, "preload.js"), contextIsolation: true, nodeIntegration: false, backgroundThrottling: false },
+    webPreferences: { preload: path.join(__dirname, "preload.js"), contextIsolation: true, nodeIntegration: false, backgroundThrottling: false,
+      autoplayPolicy: "no-user-gesture-required" }, // toque de chamada recebida mesmo sem clique (janela na bandeja)
   });
   win.setMenu(null);
   // fechar a janela só esconde: o webphone continua registrado para receber ligações

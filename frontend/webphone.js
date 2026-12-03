@@ -153,7 +153,12 @@ function wpAttach(session, incoming, request) {
   if (incoming && wpPrefs().autoAnswer) setTimeout(() => WP.session === session && wp$("wp-answer").click(), 800);
   if (session.connection) wpBindMedia(session.connection);
   session.on("peerconnection", (e) => wpBindMedia(e.peerconnection));
-  session.on("progress", () => !incoming && wpState("Tocando…"));
+  session.on("progress", (e) => {
+    if (incoming) return;
+    wpState("Tocando…");
+    const earlyMedia = e && e.response && e.response.body; // 183 com áudio: o tom vem do outro lado
+    if (earlyMedia) wpToneStop(); else if (!WPTONE.loop) wpTone("ringback");
+  });
   session.on("accepted", () => {
     answeredAt = Date.now();
     wpRing(false);
@@ -172,6 +177,12 @@ function wpAttach(session, incoming, request) {
     }
     setTimeout(wpHistory, 1500); // no PABX UPDOWN o registro (CDR) chega logo após desligar
     const why = e?.cause && !["Terminated", "Canceled"].includes(e.cause) ? ` (${e.cause})` : "";
+    const C = JsSIP.C.causes;
+    if (!incoming && !answeredAt && [C.BUSY, C.REJECTED, C.UNAVAILABLE, C.NOT_FOUND, C.ADDRESS_INCOMPLETE, C.SIP_FAILURE_CODE].includes(e?.cause)) {
+      wpTone("busy"); // ocupado / não atende / número inexistente
+    } else if (answeredAt) {
+      [0, 0.22, 0.44].forEach((d) => wpBeep([425], 0.15, 0.14, d)); // fim de ligação
+    }
     wpState(`Encerrada${why}`);
     WP.session = null;
     setTimeout(() => {
@@ -209,25 +220,64 @@ function wpDial(target) {
   });
 }
 
-function wpRing(on) {
-  if (!on) { if (WP.ring) { clearInterval(WP.ring.loop); WP.ring.ctx.close(); WP.ring = null; } return; }
-  if (WP.ring) return;
-  try {
-    const ctx = new AudioContext();
-    const beep = () => {
-      [0, 0.45].forEach((delay) => {
-        const o = ctx.createOscillator(), g = ctx.createGain();
-        o.frequency.value = 425; g.gain.value = 0.08;
-        o.connect(g).connect(ctx.destination);
-        o.start(ctx.currentTime + delay); o.stop(ctx.currentTime + delay + 0.35);
-      });
-    };
-    beep();
-    WP.ring = { ctx, loop: setInterval(beep, 2500) };
-  } catch { /* sem áudio: só o aviso visual */ }
+// ---------------------------------------------------------------- sons de telefone (padrão brasileiro)
+// Um único AudioContext, destravado no primeiro clique: sem isso o navegador/app bloqueia o toque de chamada recebida.
+const WPTONE = { ctx: null, loop: null, stopAt: 0 };
+const DTMF_HZ = { 1: [697, 1209], 2: [697, 1336], 3: [697, 1477], 4: [770, 1209], 5: [770, 1336], 6: [770, 1477],
+  7: [852, 1209], 8: [852, 1336], 9: [852, 1477], "*": [941, 1209], 0: [941, 1336], "#": [941, 1477] };
+
+function wpAudio() {
+  if (!WPTONE.ctx) {
+    try { WPTONE.ctx = new AudioContext(); } catch { return null; }
+  }
+  const spk = wpPrefs().speaker; // toques no alto-falante escolhido, quando o navegador permite
+  if (spk && WPTONE.ctx.setSinkId && WPTONE.ctx.sinkId !== spk) WPTONE.ctx.setSinkId(spk).catch(() => {});
+  if (WPTONE.ctx.state === "suspended") WPTONE.ctx.resume().catch(() => {});
+  return WPTONE.ctx;
+}
+["pointerdown", "keydown"].forEach((ev) => addEventListener(ev, () => wpAudio(), { once: true, capture: true }));
+
+function wpBeep(freqs, dur, vol, at = 0) {
+  const c = wpAudio();
+  if (!c) return;
+  const t = c.currentTime + at, g = c.createGain();
+  g.gain.setValueAtTime(0, t);
+  g.gain.linearRampToValueAtTime(vol, t + 0.015); // rampa curta: sem estalo
+  g.gain.setValueAtTime(vol, t + dur - 0.03);
+  g.gain.linearRampToValueAtTime(0, t + dur);
+  g.connect(c.destination);
+  freqs.forEach((f) => { const o = c.createOscillator(); o.frequency.value = f; o.connect(g); o.start(t); o.stop(t + dur); });
+}
+
+// tipo -> [desenho de um ciclo, duração do ciclo em s, tocar no máximo por N s (0 = até parar)]
+const WP_TONES = {
+  ringback: [() => wpBeep([425], 1.0, 0.16), 5, 0],                                        // chamando: 1 s ligado, 4 s desligado
+  busy: [() => wpBeep([425], 0.25, 0.18), 0.5, 4],                                         // ocupado
+  ring: [() => { [0, 0.45].forEach((d) => wpBeep([440, 480], 0.38, 0.28, d)); }, 3, 0],      // campainha "trim-trim"
+};
+
+function wpTone(kind) {
+  wpToneStop();
+  const [draw, period, maxSec] = WP_TONES[kind];
+  draw();
+  WPTONE.kind = kind;
+  WPTONE.stopAt = maxSec ? Date.now() + maxSec * 1000 : 0;
+  WPTONE.loop = setInterval(() => (WPTONE.stopAt && Date.now() >= WPTONE.stopAt ? wpToneStop() : draw()), period * 1000);
+  if (kind === "ring" && navigator.vibrate) navigator.vibrate([400, 200, 400]);
+}
+
+function wpToneStop() {
+  clearInterval(WPTONE.loop);
+  WPTONE.loop = null;
+  WPTONE.kind = "";
+}
+
+function wpRing(on) { // toque de chamada recebida
+  on ? wpTone("ring") : wpToneStop();
 }
 
 function wpKey(k) {
+  if (DTMF_HZ[k]) wpBeep(DTMF_HZ[k], 0.12, 0.12); // tom de tecla, como no telefone
   if (WP.session && WP.session.isEstablished()) WP.session.sendDTMF(k, { transportType: WP.cfg.dtmf });
   else wp$("wp-number").value += k;
 }

@@ -33,9 +33,16 @@ function wpPc() {
   return { iceServers: ice, rtcpMuxPolicy: "require" };
 }
 
-function wpAudioConstraint() {
+// Microfone escolhido → padrão → sem microfone (só ouvir). Sem isso a falha do getUserMedia recusa a chamada
+// e quem ligou (ex.: porteiro) recebe "ocupado".
+async function wpMedia() {
   const mic = wpPrefs().mic;
-  return mic ? { deviceId: { exact: mic } } : true;
+  for (const audio of mic ? [{ deviceId: { exact: mic } }, true] : [true]) {
+    try { return await navigator.mediaDevices.getUserMedia({ audio, video: false }); } catch (e) { WP.micError = e; }
+  }
+  toast(`Sem microfone (${WP.micError?.name || "indisponível"}): atendendo só para ouvir`, true);
+  const ctx = wpAudio();
+  return ctx ? ctx.createMediaStreamDestination().stream : new MediaStream(); // trilha de áudio muda: mantém a negociação de áudio
 }
 
 async function wpStart() {
@@ -168,6 +175,7 @@ function wpAttach(session, incoming, request) {
   });
   const end = (e) => {
     wpRing(false);
+    session.connection?.getSenders().forEach((s) => s.track && s.track.stop()); // libera o microfone (stream é nosso)
     if (window.PabxNative) PabxNative.ended();
     clearInterval(WP.timer);
     clearInterval(WP.digitsTimer);
@@ -207,14 +215,18 @@ function wpState(text, live = false) {
   wp$("wp-state").classList.toggle("live", live);
 }
 
-function wpDial(target) {
+async function wpDial(target) {
   target = String(target || wp$("wp-number").value).replace(/[^0-9A-Za-z*#+._-]/g, "");
   if (!target) return;
   if (!WP.ua || !WP.ua.isRegistered()) return toast(WP.error || "Webphone offline", true);
-  if (WP.session) return toast("Já existe uma ligação em andamento", true);
+  if (WP.session || WP.dialing) return toast("Já existe uma ligação em andamento", true);
   wp$("wp").classList.remove("hidden");
+  WP.dialing = true;
+  const mediaStream = await wpMedia();
+  WP.dialing = false;
+  if (WP.session) return mediaStream.getTracks().forEach((t) => t.stop());
   WP.ua.call(`sip:${target}@${WP.cfg.domain}`, {
-    mediaConstraints: { audio: wpAudioConstraint(), video: false },
+    mediaStream,
     rtcOfferConstraints: { offerToReceiveAudio: true, offerToReceiveVideo: !!wpIntercom(target) },
     pcConfig: wpPc(),
   });
@@ -393,10 +405,15 @@ function wpInit() {
   wp$("wp-call").onclick = () => wpDial();
   wp$("wp-number").onkeydown = (e) => { if (e.key === "Enter") wpDial(); };
   wp$("wp-hangup").onclick = () => WP.session && WP.session.terminate();
-  wp$("wp-answer").onclick = () => {
-    if (!WP.session) return;
-    const icm = wpIntercom(WP.session.remote_identity.uri.user);
-    WP.session.answer({ mediaConstraints: { audio: wpAudioConstraint(), video: false }, pcConfig: wpPc() });
+  wp$("wp-answer").onclick = async () => {
+    const session = WP.session;
+    if (!session || session.isEstablished() || WP.answering) return;
+    WP.answering = true;
+    wpRing(false);
+    const mediaStream = await wpMedia().finally(() => { WP.answering = false; });
+    if (WP.session !== session || session.isEnded()) return mediaStream.getTracks().forEach((t) => t.stop());
+    const icm = wpIntercom(session.remote_identity.uri.user);
+    session.answer({ mediaStream, pcConfig: wpPc() });
     if (icm) toast(`Interfone ${icm.name}: use “Abrir porta” para liberar`);
   };
   wp$("wp-mute").onclick = () => {

@@ -1,5 +1,8 @@
 """Autenticação, empresas (revenda) e usuários."""
-from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query
+import logging
+import time
+
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, Request
 from fastapi.security import OAuth2PasswordRequestForm
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
@@ -11,14 +14,29 @@ from ..security import create_token, get_current_user, hash_password, require_ad
 from .common import audit, schedule_apply
 
 router = APIRouter()
+log = logging.getLogger("pabx.auth")
 
 
 # ---------------- auth ----------------
+# Força bruta: no máximo 10 senhas erradas por IP a cada 15 min.
+# shortcut: contagem em memória de um processo; se a API rodar com vários workers, mover para o banco/Redis
+LOGIN_FAILS: dict[str, list[float]] = {}
+LOGIN_MAX, LOGIN_WINDOW = 10, 15 * 60
+
+
 @router.post("/auth/login", response_model=schemas.TokenOut, tags=["auth"])
-def login(form: OAuth2PasswordRequestForm = Depends(), db: Session = Depends(get_db)):
+def login(request: Request, form: OAuth2PasswordRequestForm = Depends(), db: Session = Depends(get_db)):
+    ip = request.client.host if request.client else "?"
+    now = time.monotonic()
+    fails = [t for t in LOGIN_FAILS.get(ip, []) if now - t < LOGIN_WINDOW]
+    if len(fails) >= LOGIN_MAX:
+        raise HTTPException(429, "Muitas tentativas de login. Aguarde 15 minutos.")
     user = db.scalar(select(User).where(User.email == form.username.strip().lower()))
     if not user or not user.active or not verify_password(form.password, user.password_hash):
+        LOGIN_FAILS[ip] = fails + [now]
+        log.warning("Falha de login para %s de %s", form.username.strip()[:80], ip)
         raise HTTPException(401, "E-mail ou senha inválidos")
+    LOGIN_FAILS.pop(ip, None)
     if user.tenant_id:
         tenant = db.get(Tenant, user.tenant_id)
         if not tenant or not tenant.active:

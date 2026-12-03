@@ -23,7 +23,7 @@ PY
 if [ ! -f release.keystore ]; then
   PASS="$(openssl rand -hex 16)"
   keytool -genkeypair -keystore release.keystore -storepass "$PASS" -keypass "$PASS" -alias updown \
-    -keyalg RSA -keysize 3072 -validity 10000 -dname "CN=UPDOWN Telecom, O=UPDOWN, C=BR" >/dev/null 2>&1
+    -keyalg RSA -keysize 3072 -validity 10000 -dname "CN=UPDOWN INTERNET, O=UPDOWN, C=BR" >/dev/null 2>&1
   printf 'storePassword=%s\n' "$PASS" > keystore.properties
   chmod 600 release.keystore keystore.properties
   echo "Nova chave de assinatura criada em apps/android/release.keystore (guarde com segurança)."

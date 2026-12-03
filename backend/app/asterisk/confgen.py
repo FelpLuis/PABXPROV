@@ -18,11 +18,11 @@ from __future__ import annotations
 
 import os
 import re
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from pathlib import Path
 
 from sqlalchemy import select
-from sqlalchemy.orm import Session, selectinload
+from sqlalchemy.orm import Session
 
 from ..models import AudioFile, Campaign, Extension, InboundRoute, Intercom, Ivr, OutboundRoute, Queue, Tenant, Trunk
 
@@ -64,7 +64,6 @@ class GeneratedConfig:
     pjsip: str
     extensions: str
     queues: str
-    files: dict[str, str] = field(default_factory=dict)
 
     def as_files(self) -> dict[str, str]:
         return {

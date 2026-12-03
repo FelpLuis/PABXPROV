@@ -210,7 +210,7 @@ User=asterisk
 Group=asterisk
 EnvironmentFile=$ENV_FILE
 WorkingDirectory=$APP_DIR/backend
-ExecStart=$APP_DIR/venv/bin/uvicorn app.main:app --host 0.0.0.0 --port $PANEL_PORT --proxy-headers $TLS_ARGS
+ExecStart=$APP_DIR/venv/bin/uvicorn app.main:app --host 0.0.0.0 --port $PANEL_PORT --proxy-headers --no-access-log $TLS_ARGS
 Restart=always
 RestartSec=3
 

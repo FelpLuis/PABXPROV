@@ -1,4 +1,5 @@
 """Registro de chamadas (CDR), gravações, áudios, painel ao vivo e dashboard."""
+import asyncio
 import csv
 import io
 import re
@@ -7,6 +8,7 @@ import subprocess
 import uuid
 from datetime import date, datetime, time, timedelta
 from pathlib import Path
+from time import monotonic as _monotonic
 from zoneinfo import ZoneInfo
 
 import jwt
@@ -19,9 +21,9 @@ from sqlalchemy.orm import Session
 from .. import schemas
 from ..asterisk.ami import get_ami
 from ..config import get_settings
-from ..db import get_db
+from ..db import SessionLocal, get_db
 from ..dialer.engine import get_engine
-from ..models import AudioFile, CallRecord, Campaign, Extension, Tenant, User
+from ..models import AudioFile, CallRecord, Campaign, Extension, Intercom, Tenant, User
 from ..security import get_current_user, require_admin, require_supervisor, resolve_tenant_id
 from .common import audit, tenant_scope
 
@@ -145,24 +147,22 @@ def get_recording(
 
 
 # ---------------- dashboard ----------------
-@router.get("/dashboard", tags=["dashboard"])
-async def dashboard(tenant: Tenant = Depends(tenant_scope), db: Session = Depends(get_db)):
+def _dashboard_db(tenant_id: int) -> dict:
     tz = ZoneInfo(get_settings().timezone)
     today = datetime.combine(datetime.now(tz).date(), time.min, tz)
-    base = and_(CallRecord.tenant_id == tenant.id, CallRecord.start >= today)
-    by_dir = dict(db.execute(select(CallRecord.direction, func.count()).where(base).group_by(CallRecord.direction)).all())
-    by_disp = dict(db.execute(select(CallRecord.disposition, func.count()).where(base).group_by(CallRecord.disposition)).all())
-    talk = db.scalar(select(func.coalesce(func.sum(CallRecord.billsec), 0)).where(base))
+    base = and_(CallRecord.tenant_id == tenant_id, CallRecord.start >= today)
+    with SessionLocal() as db:
+        by_dir = dict(db.execute(select(CallRecord.direction, func.count()).where(base).group_by(CallRecord.direction)).all())
+        by_disp = dict(db.execute(select(CallRecord.disposition, func.count()).where(base).group_by(CallRecord.disposition)).all())
+        talk = db.scalar(select(func.coalesce(func.sum(CallRecord.billsec), 0)).where(base))
+        hours = [0] * 24
+        for (start,) in db.execute(select(CallRecord.start).where(base)).all():
+            if start:
+                hours[start.astimezone(tz).hour] += 1
+        engine = get_engine()
+        campaigns = [{"id": c.id, "name": c.name, "active_calls": engine.active_count(c.id) if engine else 0}
+                     for c in db.scalars(select(Campaign).where(Campaign.tenant_id == tenant_id, Campaign.status == "running"))]
     answered = by_disp.get("ANSWERED", 0)
-    hours = [0] * 24
-    for (start,) in db.execute(select(CallRecord.start).where(base)).all():
-        if start:
-            hours[start.astimezone(tz).hour] += 1
-    campaigns = []
-    engine = get_engine()
-    for c in db.scalars(select(Campaign).where(Campaign.tenant_id == tenant.id, Campaign.status == "running")).all():
-        campaigns.append({"id": c.id, "name": c.name, "active_calls": engine.active_count(c.id) if engine else 0})
-    live = await _live_snapshot(tenant)
     return {
         "today": {
             "total": sum(by_dir.values()),
@@ -174,8 +174,15 @@ async def dashboard(tenant: Tenant = Depends(tenant_scope), db: Session = Depend
             "by_hour": hours,
         },
         "running_campaigns": campaigns,
-        "live": live,
     }
+
+
+@router.get("/dashboard", tags=["dashboard"])
+async def dashboard(tenant: Tenant = Depends(tenant_scope)):
+    # consultas em thread: o loop principal também atende o AMI (CDR), o discador e o túnel do webphone
+    data = await asyncio.to_thread(_dashboard_db, tenant.id)
+    data["live"] = await _live_snapshot(tenant)
+    return data
 
 
 # ---------------- ao vivo ----------------
@@ -185,20 +192,34 @@ def device_state(raw: str | None) -> str:
     return {"NOT_IN_USE": "NOT_INUSE", "IN_USE": "INUSE", "ON_HOLD": "ONHOLD"}.get(s, s)
 
 
-async def _live_snapshot(tenant: Tenant) -> dict:
-    from ..db import SessionLocal
-    from ..models import Intercom
+# As listas do Asterisk são do servidor inteiro: busca no máximo a cada 3 s e reaproveita para todas as telas abertas
+_AMI_CACHE: dict = {"at": 0.0, "data": None}
+_AMI_LOCK = asyncio.Lock()
 
+
+async def _ami_lists(ami) -> tuple[list, list]:
+    async with _AMI_LOCK:
+        if _AMI_CACHE["data"] is None or _monotonic() - _AMI_CACHE["at"] > 3:
+            channels = await ami.send_list_action("CoreShowChannels")
+            endpoints = await ami.send_list_action("PJSIPShowEndpoints")
+            _AMI_CACHE.update(at=_monotonic(), data=(channels, endpoints))
+        return _AMI_CACHE["data"]
+
+
+def _intercom_endpoints(tenant: Tenant) -> dict:
     with SessionLocal() as db:  # porteiros com registro têm endpoint numérico (ex.: 80001), sem o prefixo da empresa
-        ic_by_ep = {ic.endpoint(tenant.slug): ic.number for ic in db.scalars(select(Intercom).where(Intercom.tenant_id == tenant.id))}
+        return {ic.endpoint(tenant.slug): ic.number for ic in db.scalars(select(Intercom).where(Intercom.tenant_id == tenant.id))}
+
+
+async def _live_snapshot(tenant: Tenant) -> dict:
     ami = get_ami()
     if not ami or not ami.connected:
         return {"connected": False, "channels": [], "endpoints": []}
+    ic_by_ep = await asyncio.to_thread(_intercom_endpoints, tenant)
     prefix = f"{tenant.slug}_"
     trunk_prefix = f"trunk_{tenant.slug}_"
     try:
-        channels = await ami.send_list_action("CoreShowChannels")
-        endpoints = await ami.send_list_action("PJSIPShowEndpoints")
+        channels, endpoints = await _ami_lists(ami)
     except Exception as exc:  # noqa: BLE001
         return {"connected": False, "error": str(exc), "channels": [], "endpoints": []}
     chans = [

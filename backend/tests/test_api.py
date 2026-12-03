@@ -14,7 +14,8 @@ def test_tenant_isolation_and_limits(client, root, admin, tenant):
     r = client.post("/api/extensions", json={"number": "1001", "name": "Recepção"}, headers=admin)
     assert r.status_code == 201, r.text
     ext = r.json()
-    assert ext["sip_username"] == "acme_1001" and len(ext["secret"]) == 16
+    assert ext["sip_username"] == "acme_1001" and "secret" not in ext  # senha não aparece em listas
+    assert len(client.get(f"/api/extensions/{ext['id']}/provisioning", headers=admin).json()["senha"]) == 16
 
     # número duplicado
     assert client.post("/api/extensions", json={"number": "1001", "name": "X"}, headers=admin).status_code == 409
@@ -151,7 +152,7 @@ def test_reseller_summary(client, root, tenant):
 
 def test_branding(client, root, admin):
     b = client.get("/api/branding").json()  # público
-    assert b["company_name"] == "UPDOWN Telecom" and b["primary_color"] == "#2100cf"
+    assert b["company_name"] == "UPDOWN INTERNET" and b["primary_color"] == "#2100cf"
     assert b["logo"] == "/static/brand/logo.png" and b["favicon"] == "/static/brand/favicon.png"  # pacote oficial
     payload = {**{k: b[k] for k in ("company_name", "product_name", "tagline", "support_phone", "support_email", "website")},
                "primary_color": "#ff0000", "accent_color": "#00ff00", "sidebar_color": "#000000"}
@@ -216,7 +217,9 @@ def test_intercom_virtual_trunk(client, admin):
     r = client.post("/api/intercoms", json={"number": "9000", "name": "Portão Social", "door_code": "*1",
                                             "dest_type": "extension", "dest_value": "1001"}, headers=admin)
     assert r.status_code == 201, r.text
-    assert len(r.json()["secret"]) == 16
+    assert "secret" not in r.json()
+    prov = client.get(f"/api/intercoms/{r.json()['id']}/provisioning", headers=admin).json()
+    assert len(prov["senha"]) == 16 and prov["usuario"] == r.json()["sip_user"]
     sip_user = r.json()["sip_user"]
     assert sip_user.isdigit() and sip_user == str(80000 + r.json()["id"])  # porteiro Intelbras só aceita números
     r = client.post("/api/intercoms", json={"number": "9001", "name": "Garagem", "auth_mode": "ip",
@@ -254,7 +257,8 @@ def test_webphone(client, admin, tenant):
     me.update(extension_id=ext["id"])
     assert client.put(f"/api/users/{me['id']}", json=me, headers=admin).status_code == 200
     cfg = client.get("/api/webphone/config", headers=admin).json()
-    assert cfg["username"] == "acme_1001w" and cfg["password"] == ext["secret"]
+    senha = client.get(f"/api/extensions/{ext['id']}/provisioning", headers=admin).json()["senha"]
+    assert cfg["username"] == "acme_1001w" and cfg["password"] == senha
     assert cfg["intercoms"] == [{"number": "9000", "name": "Portão", "door_code": "*1"}]
 
     pjsip = (TMP / "conf" / "pjsip_pabx.conf").read_text()
@@ -317,3 +321,101 @@ def test_webphone_app_routes(client):
     m = client.get("/manifest.webmanifest")
     assert m.headers["content-type"].startswith("application/manifest+json") and m.json()["start_url"] == "/webphone"
     assert client.get("/sw.js").headers["content-type"].startswith("text/javascript")
+
+
+def test_secrets_only_for_admins(client, admin, tenant):
+    """Atendente/supervisor não leem senha de ramal, tronco nem porteiro (risco de fraude na operadora)."""
+    ext = client.post("/api/extensions", json={"number": "1001", "name": "Ana"}, headers=admin).json()
+    tr = client.post("/api/trunks", json={"name": "Operadora", "host": "sip.op.com.br", "username": "1133", "secret": "segredo-da-operadora"}, headers=admin).json()
+    ic = client.post("/api/intercoms", json={"number": "9000", "name": "Portão"}, headers=admin).json()
+    client.post("/api/users", json={"name": "Sup", "email": "sup@acme.com", "password": "sup12345", "role": "supervisor"}, headers=admin)
+    sup = login(client, "sup@acme.com", "sup12345")
+    for path in ("/api/trunks", "/api/extensions", "/api/intercoms", f"/api/trunks/{tr['id']}"):
+        assert "segredo" not in client.get(path, headers=sup).text and '"secret"' not in client.get(path, headers=admin).text
+    assert client.get(f"/api/extensions/{ext['id']}/provisioning", headers=sup).status_code == 403
+    assert client.get(f"/api/intercoms/{ic['id']}/provisioning", headers=sup).status_code == 403
+    # editar o tronco sem informar a senha mantém a atual (o formulário não a recebe mais)
+    body = {k: v for k, v in tr.items() if k not in ("id", "tenant_id")}
+    client.put(f"/api/trunks/{tr['id']}", json={**body, "secret": None}, headers=admin)
+    from app.db import SessionLocal
+    from app.models import Trunk
+    with SessionLocal() as db:
+        assert db.get(Trunk, tr["id"]).secret == "segredo-da-operadora"
+
+
+def test_login_rate_limit(client):
+    from app.routers.admin import LOGIN_FAILS
+
+    LOGIN_FAILS.clear()
+    for _ in range(10):
+        assert client.post("/api/auth/login", data={"username": "x@x.com", "password": "errada"}).status_code == 401
+    # 11ª tentativa do mesmo IP é bloqueada, mesmo com a senha certa
+    r = client.post("/api/auth/login", data={"username": "root@test.local", "password": "segredo123"})
+    assert r.status_code == 429
+    LOGIN_FAILS.clear()
+    assert client.post("/api/auth/login", data={"username": "root@test.local", "password": "segredo123"}).status_code == 200
+
+
+def test_webphone_relay_passes_messages(client, root, monkeypatch):
+    """Túnel do webphone: o que o navegador manda chega ao Asterisk e a resposta volta (subprotocolo sip)."""
+    import asyncio
+    import threading
+
+    import websockets
+
+    from app.config import get_settings
+
+    ready, port = threading.Event(), []
+
+    async def echo(ws):
+        async for msg in ws:
+            await ws.send("eco:" + msg)
+
+    def run():
+        async def main():
+            async with websockets.serve(echo, "127.0.0.1", 0, subprotocols=["sip"]) as server:
+                port.append(server.sockets[0].getsockname()[1])
+                ready.set()
+                await asyncio.Future()
+        asyncio.run(main())
+
+    threading.Thread(target=run, daemon=True).start()
+    ready.wait(5)
+    monkeypatch.setattr(get_settings(), "asterisk_ws_url", f"ws://127.0.0.1:{port[0]}/ws")
+    token = root["Authorization"].split()[1]
+    with client.websocket_connect(f"/api/webphone/ws?token={token}", subprotocols=["sip"]) as ws:
+        ws.send_text("REGISTER sip:pabx SIP/2.0")
+        assert ws.receive_text() == "eco:REGISTER sip:pabx SIP/2.0"
+
+
+def test_live_snapshot_shares_ami_lists(client, admin, tenant, monkeypatch):
+    """Várias telas abertas reaproveitam a mesma consulta ao Asterisk (no máximo 1 a cada 3 s)."""
+    import asyncio
+
+    from app.routers import calls
+
+    asked = []
+
+    class FakeAmi:
+        connected = True
+
+        async def send_list_action(self, action):
+            asked.append(action)
+            if action == "PJSIPShowEndpoints":
+                return [{"ObjectName": "acme_1001", "DeviceState": "Not in use"}, {"ObjectName": "beta_2001", "DeviceState": "Not in use"}]
+            return []
+
+    monkeypatch.setattr(calls, "get_ami", lambda: FakeAmi())
+    calls._AMI_CACHE.update(at=0.0, data=None)
+    from app.models import Tenant
+
+    t = Tenant(id=tenant["id"], slug="acme", name="Acme")
+
+    async def ten_viewers():
+        return await asyncio.gather(*[calls._live_snapshot(t) for _ in range(10)])
+
+    snaps = asyncio.run(ten_viewers())
+    assert asked == ["CoreShowChannels", "PJSIPShowEndpoints"]  # uma busca para as 10 telas
+    assert snaps[0]["endpoints"] == [{"type": "ramal", "name": "1001", "endpoint": "acme_1001", "state": "NOT_INUSE"}]  # só a própria empresa
+    r = client.get("/api/dashboard", headers=admin)
+    assert r.status_code == 200 and "today" in r.json() and "live" in r.json()

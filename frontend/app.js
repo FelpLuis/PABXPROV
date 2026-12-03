@@ -22,7 +22,7 @@ const ROLE_LABEL = { superadmin: "Revendedor", admin: "Administrador", superviso
 
 // ---------------------------------------------------------------- identidade visual
 const BRAND_DEFAULT = {
-  company_name: "UPDOWN Telecom", product_name: "PABX em Nuvem", tagline: "Telefonia em nuvem para o seu negócio",
+  company_name: "UPDOWN INTERNET", product_name: "PABX em Nuvem", tagline: "Telefonia em nuvem para o seu negócio",
   primary_color: "#2100cf", accent_color: "#00bff2", sidebar_color: "#1b0688",
   logo: "/static/brand/logo.png", logo_dark: "/static/brand/logo-dark.png", favicon: "/static/brand/favicon.png",
   support_phone: "", support_email: "", website: "",
@@ -496,7 +496,6 @@ pages.extensions = async (el) => {
       ...destFields("noanswer_dest", "Se não atender"),
       { name: "record_calls", label: "Gravar chamadas", type: "checkbox", default: true },
       { name: "allow_external", label: "Pode ligar para fora", type: "checkbox", default: true },
-      { name: "webrtc", label: "WebRTC (navegador)", type: "checkbox" },
       { name: "active", label: "Ativo", type: "checkbox", default: true },
     ],
     beforeSave: (d) => { if (!d.secret) delete d.secret; return d; },
@@ -628,8 +627,9 @@ pages.intercoms = async (el) => {
   });
   const { rows } = await page(el);
   el.querySelectorAll("[data-icsip]").forEach((b) => (b.onclick = () => guard(async () => {
-    const r = rows.find((x) => x.id === Number(b.dataset.icsip));
+    const r = { ...rows.find((x) => x.id === Number(b.dataset.icsip)) };
     const s = await api("GET", "/system/status", undefined, { tenant: false });
+    if (r.auth_mode !== "ip") r.secret = (await api("GET", `/intercoms/${r.id}/provisioning`)).senha; // senha só para administradores
     // mesma ordem e nomes da tela "Configurações SIP" dos porteiros Intelbras (ex.: SS 1520 W)
     const row = (label, value, copy = true) => `<dt>${esc(label)}</dt><dd>${copy
       ? `<span class="copy-val">${esc(value)}</span><button class="btn ghost small" data-copy="${esc(value)}" aria-label="Copiar ${esc(label)}">${ic("check", "sm")}Copiar</button>`

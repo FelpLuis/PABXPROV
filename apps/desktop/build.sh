@@ -15,7 +15,7 @@ PY
 rm -rf "dist/UPDOWN Webphone-win32-x64"
 # @electron/packager grava ícone e versão no .exe com "resedit" (JavaScript puro, sem Wine)
 npx electron-packager . "UPDOWN Webphone" --platform=win32 --arch=x64 --out=dist --overwrite \
-  --icon=build/icon.ico --app-version="$VERSION" --win32metadata.CompanyName="UPDOWN INTERNET" \
+  --icon=build/icon.ico --app-version="$VERSION" --win32metadata.CompanyName="UPDOWN Internet" \
   --win32metadata.FileDescription="UPDOWN Webphone" --win32metadata.ProductName="UPDOWN Webphone" \
   --ignore='^/(dist|build|build\.sh|installer\.nsi|node_modules/\.cache)' --asar
 (cd dist && rm -f "UPDOWN-Webphone-${VERSION}-win64-portatil.zip" && zip -qr "UPDOWN-Webphone-${VERSION}-win64-portatil.zip" "UPDOWN Webphone-win32-x64")

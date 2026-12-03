@@ -52,6 +52,7 @@
         <label>Senha<input name="password" type="password" required autocomplete="current-password" placeholder="••••••••"></label>
         <button class="btn primary block" type="submit">Entrar</button>
         <p id="login-error" class="error" role="alert"></p>
+        <button type="button" class="btn ghost small hidden" id="wp-guest">Usar o webphone com outro PABX (conta SIP)</button>
         <p class="muted" id="login-support" style="font-size:12px;margin:0"></p>
       </form>
     </section>
@@ -84,26 +85,48 @@
       <button id="wp-fab" class="wp-fab hidden" aria-label="Abrir webphone" title="Webphone"><svg class="icon lg"><use href="#i-phone"/></svg></button>
       <div id="wp" class="wp hidden" role="dialog" aria-label="Webphone">
         <div class="wp-head">
-          <div><b>Webphone</b><span id="wp-me" class="wp-me"></span></div>
-          <span id="wp-status" class="badge">Desconectado</span>
-          <button class="btn ghost icon-only" id="wp-popout" aria-label="Abrir webphone em janela própria" title="Abrir em janela própria / instalar como app"><svg class="icon sm"><use href="#i-out"/></svg></button>
-          <button class="btn ghost icon-only" id="wp-close" aria-label="Fechar webphone"><svg class="icon sm"><use href="#i-x"/></svg></button>
+          <span id="wp-dot" class="wp-dot" aria-hidden="true"></span>
+          <div class="wp-head-text"><b id="wp-me">Webphone</b><span id="wp-status">Desconectado</span></div>
+          <button class="wp-ibtn" id="wp-popout" aria-label="Abrir em janela própria" title="Abrir em janela própria / instalar como app"><svg class="icon sm"><use href="#i-out"/></svg></button>
+          <button class="wp-ibtn" id="wp-close" aria-label="Fechar webphone" title="Fechar"><svg class="icon sm"><use href="#i-x"/></svg></button>
         </div>
         <video id="wp-video" class="wp-video hidden" autoplay playsinline muted></video>
         <audio id="wp-audio" autoplay></audio>
         <div class="wp-call-info"><div id="wp-peer" class="wp-peer"></div><div id="wp-state" class="wp-state"></div>
           <div id="wp-digits" class="wp-digits hidden" aria-live="polite"></div></div>
-        <div class="wp-tabs" role="tablist"><button role="tab" class="on" data-wptab="keys">Teclado</button><button role="tab" data-wptab="history">Histórico</button></div>
-        <div id="wp-history" class="wp-history hidden"></div>
-        <div class="wp-dial"><input id="wp-number" inputmode="tel" placeholder="Número, ramal ou interfone" aria-label="Número"><button class="btn primary icon-only" id="wp-call" aria-label="Ligar"><svg class="icon"><use href="#i-phone"/></svg></button></div>
-        <div id="wp-keys" class="wp-keys"></div>
-        <div class="wp-actions">
-          <button class="wp-btn answer hidden" id="wp-answer"><svg class="icon"><use href="#i-phone"/></svg>Atender</button>
-          <button class="wp-btn door hidden" id="wp-door"><svg class="icon"><use href="#i-door"/></svg>Abrir porta</button>
-          <button class="wp-btn" id="wp-mute"><svg class="icon"><use href="#i-mic"/></svg>Mudo</button>
-          <button class="wp-btn" id="wp-hold"><svg class="icon"><use href="#i-pause"/></svg>Espera</button>
-          <button class="wp-btn hangup" id="wp-hangup"><svg class="icon"><use href="#i-hangup"/></svg>Desligar</button>
+        <div class="wp-incall">
+          <button class="wp-btn answer hidden" id="wp-answer"><svg class="icon sm"><use href="#i-phone"/></svg>Atender</button>
+          <button class="wp-btn door hidden" id="wp-door"><svg class="icon sm"><use href="#i-door"/></svg>Abrir porta</button>
+          <div class="wp-round">
+            <button class="wp-rbtn" id="wp-mute" title="Mudo" aria-label="Mudo"><svg class="icon sm"><use href="#i-mic"/></svg></button>
+            <button class="wp-rbtn" id="wp-hold" title="Espera" aria-label="Espera"><svg class="icon sm"><use href="#i-pause"/></svg></button>
+            <button class="wp-rbtn" id="wp-transfer" title="Transferir para o número digitado" aria-label="Transferir"><svg class="icon sm"><use href="#i-out"/></svg></button>
+            <button class="wp-rbtn hangup" id="wp-hangup" title="Desligar" aria-label="Desligar"><svg class="icon sm"><use href="#i-hangup"/></svg></button>
+          </div>
         </div>
+        <div class="wp-dial"><input id="wp-number" inputmode="tel" placeholder="Número ou ramal" aria-label="Número" autocomplete="off"><button class="wp-call-btn" id="wp-call" aria-label="Ligar"><svg class="icon sm"><use href="#i-phone"/></svg></button></div>
+        <div class="wp-tabs" role="tablist">
+          <button role="tab" class="on" data-wptab="keys" title="Teclado"><svg class="icon sm"><use href="#i-grid"/></svg></button>
+          <button role="tab" data-wptab="history" title="Histórico"><svg class="icon sm"><use href="#i-clock"/></svg></button>
+          <button role="tab" data-wptab="settings" title="Configurações"><svg class="icon sm"><use href="#i-settings"/></svg></button>
+        </div>
+        <div id="wp-keys" class="wp-keys"></div>
+        <div id="wp-history" class="wp-history hidden"></div>
+        <form id="wp-settings" class="wp-settings hidden" autocomplete="off">
+          <label>Conta<select name="mode"><option value="updown">PABX UPDOWN (automático)</option><option value="custom">Conta SIP de outro PABX</option></select></label>
+          <div class="wp-custom">
+            <label>Servidor WebSocket<input name="ws" placeholder="wss://pabx.exemplo.com:8089/ws"></label>
+            <label>Domínio SIP<input name="domain" placeholder="pabx.exemplo.com"></label>
+            <div class="wp-2"><label>Usuário<input name="user" placeholder="1001"></label><label>Usuário de autenticação<input name="authUser" placeholder="(igual ao usuário)"></label></div>
+            <div class="wp-2"><label>Senha<input name="password" type="password"></label><label>Nome de exibição<input name="display"></label></div>
+            <label>STUN/TURN <span class="help">(opcional, ex.: stun:stun.l.google.com:19302)</span><input name="ice"></label>
+            <label>DTMF<select name="dtmf"><option value="RFC2833">RFC2833 (padrão)</option><option value="INFO">SIP INFO</option></select></label>
+          </div>
+          <div class="wp-2"><label>Microfone<select name="mic"></select></label><label>Alto-falante<select name="speaker"></select></label></div>
+          <label class="check"><input type="checkbox" name="dnd"> Não perturbe (recusa chamadas)</label>
+          <label class="check"><input type="checkbox" name="autoAnswer"> Atender automaticamente</label>
+          <button class="btn primary small">Salvar e reconectar</button>
+        </form>
         <div id="wp-intercoms" class="wp-intercoms"></div>
         <div id="wp-apps" class="wp-apps hidden">Baixar app:
           <a id="wp-app-win" href="/downloads/UPDOWN-Webphone-Setup.exe" download>Windows</a>

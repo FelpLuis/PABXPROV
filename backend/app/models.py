@@ -169,6 +169,16 @@ class Intercom(Base):
     """Porteiro/interfone IP (ex.: Intelbras XPE): tronco SIP virtual que chama qualquer número interno."""
 
     __tablename__ = "intercoms"
+
+    @property
+    def sip_user(self) -> str:
+        """Usuário SIP só com números (porteiros Intelbras não aceitam letras) e único no servidor inteiro."""
+        return str(80000 + self.id)
+
+    def endpoint(self, slug: str) -> str:
+        """Com registro o endpoint tem o nome do usuário numérico (o Asterisk acha o aparelho pelo usuário);
+        por IP fica {empresa}_{número}."""
+        return f"{slug}_{self.number}" if self.auth_mode == "ip" and self.ip_address else self.sip_user
     __table_args__ = (UniqueConstraint("tenant_id", "number"),)
 
     id: Mapped[int] = mapped_column(primary_key=True)

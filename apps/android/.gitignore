@@ -5,3 +5,4 @@ dist/
 res/mipmap-*/
 release.keystore
 keystore.properties
+assets/

@@ -83,7 +83,6 @@ class ExtensionBase(BaseModel):
     max_contacts: int = Field(2, ge=1, le=10)
     record_calls: bool = True
     allow_external: bool = True
-    webrtc: bool = False
     ring_timeout: int = Field(30, ge=5, le=300)
     noanswer_dest_type: DestType | None = None
     noanswer_dest_value: str | None = None
@@ -99,7 +98,6 @@ class ExtensionCreate(ExtensionBase):
 class ExtensionOut(ORM, ExtensionBase):
     id: int
     tenant_id: int
-    secret: str
     sip_username: str | None = None
 
 
@@ -128,6 +126,7 @@ class TrunkBase(BaseModel):
 class TrunkOut(ORM, TrunkBase):
     id: int
     tenant_id: int
+    secret: str | None = Field(default=None, exclude=True)  # senha da operadora nunca sai da API
 
 
 # ---------------- routes ----------------
@@ -238,7 +237,8 @@ class IntercomBase(BaseModel):
 class IntercomOut(ORM, IntercomBase):
     id: int
     tenant_id: int
-    secret: str
+    secret: str | None = Field(default=None, exclude=True)  # senha só em /intercoms/{id}/provisioning (admin)
+    sip_user: str
 
 
 class IvrOut(ORM, IvrBase):
@@ -274,11 +274,6 @@ class CallRecordOut(ORM):
     recording: str | None
     campaign_id: int | None
     contact_id: int | None
-
-
-class Page(BaseModel):
-    total: int
-    items: list
 
 
 # ---------------- dialer ----------------

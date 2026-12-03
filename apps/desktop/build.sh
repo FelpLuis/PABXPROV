@@ -6,6 +6,8 @@ cd "$(dirname "$0")"
 VERSION="$(node -p 'require("./package.json").version')"
 npm install --no-audit --no-fund
 mkdir -p build dist
+# webphone embutido para o modo "outro PABX" (sem servidor UPDOWN)
+rm -rf web && cp -r ../../frontend web
 python3 - <<'PY'
 from PIL import Image
 Image.open("icon.png").save("build/icon.ico", sizes=[(16, 16), (24, 24), (32, 32), (48, 48), (64, 64), (128, 128), (256, 256)])

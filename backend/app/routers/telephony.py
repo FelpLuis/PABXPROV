@@ -71,6 +71,18 @@ intercoms_router = crud_router(
     "/intercoms", Intercom, schemas.IntercomBase, schemas.IntercomOut, "interfone", numbered=True,
     before_save=_intercom_before_save,
 )
+
+
+@intercoms_router.get("/{obj_id}/provisioning")
+def intercom_provisioning(
+    obj_id: int, tenant: Tenant = Depends(tenant_scope), user: User = Depends(require_admin), db: Session = Depends(get_db)
+):
+    """Dados para a tela "Configurações SIP" do porteiro (só administradores veem a senha)."""
+    ic = db.get(Intercom, obj_id)
+    if not ic or ic.tenant_id != tenant.id:
+        raise HTTPException(404, "Interfone não encontrado")
+    s = get_settings()
+    return {"servidor": s.sip_public_host, "porta": s.sip_port, "usuario": ic.sip_user, "senha": ic.secret}
 ivrs_router = crud_router("/ivrs", Ivr, schemas.IvrBase, schemas.IvrOut, "URA", numbered=True, before_save=_ivr_before_save)
 
 
@@ -98,7 +110,9 @@ def list_extensions(tenant: Tenant = Depends(tenant_scope), db: Session = Depend
 
 
 @extensions_router.get("/{ext_id}/provisioning")
-def extension_provisioning(ext_id: int, tenant: Tenant = Depends(tenant_scope), db: Session = Depends(get_db)):
+def extension_provisioning(
+    ext_id: int, tenant: Tenant = Depends(tenant_scope), user: User = Depends(require_admin), db: Session = Depends(get_db)
+):
     """Dados para configurar o telefone IP / softphone."""
     ext = _get_ext(db, tenant, ext_id)
     s = get_settings()

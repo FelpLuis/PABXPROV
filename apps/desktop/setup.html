@@ -14,6 +14,7 @@
     label { display: block; font-weight: 600; margin-bottom: 6px; }
     input { width: 100%; box-sizing: border-box; padding: 11px 12px; border-radius: 10px; border: 1px solid #31405e; background: #0b1220; color: #fff; font: inherit; }
     button { width: 100%; margin-top: 14px; padding: 12px; border: 0; border-radius: 10px; font: 600 15px inherit; color: #fff; cursor: pointer; background: linear-gradient(135deg, #2100cf, #7a3df0); }
+    button.alt { background: transparent; border: 1px solid #31405e; font-weight: 500; font-size: 13px; margin-top: 10px; }
     .err { color: #f07172; font-size: 12.5px; margin-top: 10px; min-height: 1em; word-break: break-word; }
   </style>
 </head>
@@ -21,10 +22,11 @@
   <form id="f">
     <img src="icon.png" alt="">
     <h1>UPDOWN Webphone</h1>
-    <p>Informe o endereço do seu PABX</p>
+    <p>Informe o endereço do seu PABX UPDOWN</p>
     <label for="server">Servidor</label>
     <input id="server" placeholder="https://190.111.110.14:48443" required autofocus>
     <button>Conectar</button>
+    <button type="button" id="local" class="alt">Usar com outro PABX (conta SIP)</button>
     <div class="err" id="err"></div>
   </form>
   <script src="setup.js"></script>

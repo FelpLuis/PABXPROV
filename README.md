@@ -10,7 +10,7 @@ direto do **IXC Provedor**.
 | Central telefônica | Asterisk 20 (PJSIP) |
 | API + painel | Python (FastAPI) + SPA em JavaScript puro |
 | Banco de dados | PostgreSQL 16 |
-| Implantação | Nativa em Ubuntu 22.04/24.04 (VM/LXC Proxmox) ou Docker Compose |
+| Implantação | Nativa em Ubuntu 22.04/24.04 (VM/LXC Proxmox) |
 
 ## Funcionalidades
 
@@ -89,7 +89,7 @@ direto do **IXC Provedor**.
 - O Asterisk envia cada CDR como evento AMI; a API grava no PostgreSQL. Gravações ficam em
   `/var/spool/asterisk/monitor/<empresa>/AAAA/MM/DD/`.
 
-## Instalação no Proxmox / sem Docker (recomendado)
+## Instalação (Proxmox: VM ou LXC)
 
 Em uma VM ou container LXC **Ubuntu 22.04 ou 24.04**:
 
@@ -105,39 +105,16 @@ O script instala Asterisk, PostgreSQL e o painel como serviços systemd e mostra
 O painel abre em `https://SEU_IP:48443`, com HTTPS e certificado autoassinado, e só aceita os IPs de `PANEL_ALLOWED_IPS`.
 Guia completo (criação do LXC, NAT/portas, backup, HA no cluster): **[docs/PROXMOX.md](docs/PROXMOX.md)**.
 
-## Instalação alternativa com Docker Compose
-
-Requisitos: VPS Linux com IP público (2 vCPU / 2 GB RAM atendem dezenas de ramais), Docker e Docker Compose.
-
-```bash
-git clone https://github.com/FelpLuis/PABXPROV.git
-```
-
-```bash
-cd PABXPROV && cp .env.example .env
-```
-
-Edite o `.env` (gere os segredos com `openssl rand -hex 32`) e informe `EXTERNAL_IP` e `SIP_PUBLIC_HOST`. Depois:
-
-```bash
-docker compose up -d --build
-```
-
-Acesse `http://SEU_IP:8000` com `ADMIN_EMAIL` / `ADMIN_PASSWORD` do `.env`.
-A documentação interativa da API fica em `http://SEU_IP:8000/api/docs`.
-
 ### Portas / firewall
 
 | Porta | Uso | Liberar para |
 |---|---|---|
-| 5060 UDP/TCP | SIP | ramais e operadoras (idealmente só os IPs conhecidos) |
+| 5060 UDP/TCP | SIP | ramais, porteiros e operadoras |
 | 10000–20000 UDP | áudio (RTP) | todos |
-| 8000 TCP | painel/API | coloque atrás de um proxy HTTPS (Caddy/Nginx) |
-| 8088 TCP | WebSocket WebRTC (opcional) | via proxy HTTPS |
-| 5038 / 5432 | AMI / PostgreSQL | **não expor** (já escutam só em 127.0.0.1) |
+| 48443 TCP | painel, API e webphone (HTTPS) | só os IPs autorizados (`PANEL_ALLOWED_IPS`) |
+| 5038 / 5432 / 8088 | AMI / PostgreSQL / WebSocket do Asterisk | **não expor** (só em 127.0.0.1) |
 
-Recomendado em produção: HTTPS no painel (ex.: Caddy com `reverse_proxy 127.0.0.1:8000`), **fail2ban** lendo
-`/var/log/asterisk/messages.log` (o log de segurança já está habilitado) e backup do volume `pgdata` e `recordings`.
+O instalador ativa o **fail2ban** para o SIP, e o painel bloqueia por 15 minutos o IP que errar a senha 10 vezes.
 
 ## Primeiros passos
 
@@ -175,6 +152,19 @@ A opção “Falar o valor em aberto” usa `SayNumber` em português. Para isso
 **pt_BR** (diretório `/var/lib/asterisk/sounds/pt_BR`) e grave três áudios curtos no volume de sons:
 `pabx/sys/reais.wav`, `pabx/sys/e.wav` e `pabx/sys/centavos.wav` (WAV 8 kHz mono).
 Sem esses arquivos o restante do call flow funciona normalmente — apenas o valor não é falado.
+
+## Webphone configurável (também para outros PABX)
+
+Aba ⚙ do webphone, como num softphone (3CX/MicroSIP):
+- **Conta:** "PABX UPDOWN" (automático, pelo login do painel) ou **"Conta SIP de outro PABX"**: servidor WebSocket
+  (`wss://…`), domínio, usuário, usuário de autenticação, senha, nome de exibição, STUN/TURN e DTMF (RFC2833/INFO).
+- **Áudio:** microfone e alto-falante. **Chamadas:** não perturbe e atendimento automático. Durante a ligação: mudo,
+  espera, **transferência** (digite o número e toque em transferir) e teclado DTMF.
+- Com outro PABX o histórico fica no próprio aparelho. O outro PABX precisa aceitar SIP por WebSocket/WebRTC
+  (FreePBX, Issabel, Asterisk, Kamailio, 3CX têm essa opção); SIP por UDP puro, como o do MicroSIP, navegador não faz.
+- Nos apps Windows/Android a opção **"Usar com outro PABX (conta SIP)"** usa o webphone embutido no app, sem servidor
+  UPDOWN e sem login. Certificado próprio do outro PABX: o app Windows pede para confirmar a impressão digital; no
+  Android o `wss://` precisa de certificado válido.
 
 ## Apps do webphone (Windows e Android)
 

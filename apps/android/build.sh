@@ -7,7 +7,9 @@ set -euo pipefail
 cd "$(dirname "$0")"
 ANDROID_JAR=/usr/lib/android-sdk/platforms/android-23/android.jar
 VERSION="$(sed -n 's/.*android:versionName="\([^"]*\)".*/\1/p' AndroidManifest.xml)"
-rm -rf gen obj out && mkdir -p gen obj out dist
+rm -rf gen obj out assets && mkdir -p gen obj out dist assets
+# webphone embutido para o modo "outro PABX" (sem servidor UPDOWN)
+cp -r ../../frontend assets/web
 
 # ícones a partir do ícone do app
 python3 - <<'PY'
@@ -34,7 +36,7 @@ javac -nowarn -encoding UTF-8 -source 8 -target 8 -bootclasspath "$ANDROID_JAR" 
   | { grep -v "^warning\|^Note\|bootstrap class path" || true; }
 [ "${PIPESTATUS[0]}" -eq 0 ] || { echo "ERRO: falha ao compilar o Java" >&2; exit 1; }
 dalvik-exchange --dex --output=out/classes.dex obj
-aapt package -f -M AndroidManifest.xml -S res -I "$ANDROID_JAR" -F out/unsigned.apk
+aapt package -f -M AndroidManifest.xml -S res -A assets -I "$ANDROID_JAR" -F out/unsigned.apk
 [ -s out/classes.dex ] || { echo "ERRO: classes.dex não foi gerado" >&2; exit 1; }
 (cd out && aapt add unsigned.apk classes.dex >/dev/null)
 zipalign -f -p 4 out/unsigned.apk out/aligned.apk

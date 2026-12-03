@@ -1,13 +1,22 @@
-/* Webphone integrado (JsSIP + WebRTC): ligações internas, para fora pelos troncos e interfones com vídeo/abertura. */
+/* Webphone (JsSIP + WebRTC). Conta "UPDOWN" (automática, pelo painel) ou conta SIP de outro PABX via WebSocket (WSS),
+   como num softphone (3CX/MicroSIP): servidor, usuário, senha, STUN/TURN, DTMF, microfone/alto-falante, não perturbe,
+   atendimento automático, transferência e histórico. */
 "use strict";
 
 const WP = { ua: null, cfg: null, session: null, error: "", muted: false, held: false, timer: null, ring: null };
 const wp$ = (id) => document.getElementById(id);
+const WP_ACC_KEY = "pabx_wp_account";   // conta SIP (fica só neste dispositivo)
+const WP_PREFS_KEY = "pabx_wp_prefs";   // microfone, alto-falante, não perturbe, atendimento automático
+const WP_HIST_KEY = "pabx_wp_history";  // histórico local (contas de outros PABX)
+
+const wpLoad = (k, d) => { try { return { ...d, ...JSON.parse(localStorage.getItem(k) || "{}") }; } catch { return d; } };
+const wpAccount = () => wpLoad(WP_ACC_KEY, { mode: "updown" });
+const wpPrefs = () => wpLoad(WP_PREFS_KEY, {});
+const wpCustom = () => { const a = wpAccount(); return a.mode === "custom" && a.ws && a.user ? a : null; };
 
 function wpStatus(text, cls = "") {
-  const el = wp$("wp-status");
-  el.textContent = text;
-  el.className = "badge " + cls;
+  wp$("wp-status").textContent = text;
+  wp$("wp-dot").className = "wp-dot " + cls;
   wp$("wp-fab").classList.toggle("online", cls === "ok");
   wp$("wp-fab").classList.toggle("away", cls === "away");
 }
@@ -19,44 +28,74 @@ function wpIntercom(number) {
 // Uma só instância registrada por navegador: a janela/app /webphone tem prioridade sobre o botão do painel
 const WP_CHANNEL = window.BroadcastChannel ? new BroadcastChannel("pabx-webphone") : null;
 
+function wpPc() {
+  const ice = (WP.cfg?.ice || "").split(/[\s,]+/).filter(Boolean).map((u) => ({ urls: u }));
+  return { iceServers: ice, rtcpMuxPolicy: "require" };
+}
+
+function wpAudioConstraint() {
+  const mic = wpPrefs().mic;
+  return mic ? { deviceId: { exact: mic } } : true;
+}
+
 async function wpStart() {
-  if (WP.ua || WP.starting || !state.token || !window.JsSIP) return;
+  const custom = wpCustom();
+  if (WP.ua || WP.starting || !window.JsSIP) return;
+  if (!custom && !state.token) { if (WP_ONLY) logout(); return; } // conta UPDOWN exige login no painel
   if (!WP_ONLY && WP.standaloneOpen) return wpStatus("Em outra janela", "away");
   WP.starting = true;
   wp$("wp-fab").classList.remove("hidden");
-  try {
-    WP.cfg = await api("GET", "/webphone/config", undefined, { tenant: false });
-  } catch (e) {
-    WP.starting = false;
-    WP.error = e.message;
-    wpStatus("Indisponível", "bad");
-    wp$("wp-me").textContent = e.message;
-    return;
+  let socketUrl;
+  if (custom) {
+    WP.cfg = { custom: true, domain: custom.domain || new URL(custom.ws).hostname, number: custom.user, display_name: custom.display || custom.user,
+      password: custom.password, username: custom.user, authUser: custom.authUser, ice: custom.ice, dtmf: custom.dtmf || "RFC2833", intercoms: [] };
+    socketUrl = custom.ws;
+  } else {
+    try {
+      WP.cfg = await api("GET", "/webphone/config", undefined, { tenant: false });
+    } catch (e) {
+      WP.starting = false;
+      WP.error = e.message;
+      wpStatus("Indisponível", "bad");
+      wp$("wp-me").textContent = "Webphone";
+      wp$("wp-status").title = e.message;
+      return;
+    }
+    WP.cfg.dtmf = "RFC2833";
+    socketUrl = `${location.protocol === "https:" ? "wss" : "ws"}://${location.host}${WP.cfg.ws_path}?token=${encodeURIComponent(state.token)}`;
   }
   WP.error = "";
   const c = WP.cfg;
-  wp$("wp-me").textContent = c.display_name === `Ramal ${c.number}` ? c.display_name : `Ramal ${c.number} · ${c.display_name}`;
+  wp$("wp-me").textContent = c.display_name === `Ramal ${c.number}` || c.display_name === c.number ? `Ramal ${c.number}` : `${c.display_name} · ${c.number}`;
   wp$("wp-intercoms").innerHTML = c.intercoms.map((i) => `<button class="btn small" data-wpcall="${esc(i.number)}">${ic("door", "sm")}${esc(i.name)}</button>`).join("");
-  const proto = location.protocol === "https:" ? "wss" : "ws";
-  const socket = new JsSIP.WebSocketInterface(`${proto}://${location.host}${c.ws_path}?token=${encodeURIComponent(state.token)}`);
-  WP.ua = new JsSIP.UA({
-    sockets: [socket], uri: `sip:${c.username}@${c.domain}`, password: c.password, display_name: c.display_name,
-    register: true, session_timers: false, user_agent: "UPDOWN Webphone",
-  });
+  try {
+    WP.ua = new JsSIP.UA({
+      sockets: [new JsSIP.WebSocketInterface(socketUrl)], uri: `sip:${c.username}@${c.domain}`, password: c.password,
+      authorization_user: c.authUser || undefined, display_name: c.display_name,
+      register: true, session_timers: false, user_agent: "UPDOWN Webphone",
+    });
+  } catch (e) {
+    WP.starting = false;
+    WP.error = `Configuração inválida: ${e.message}`;
+    return wpStatus("Configuração inválida", "bad");
+  }
   WP.ua.on("connecting", () => wpStatus("Conectando…", "warn"));
-  WP.ua.on("registered", () => wpStatus("Online", "ok"));
+  WP.ua.on("registered", () => wpStatus(wpPrefs().dnd ? "Não perturbe" : "Online", wpPrefs().dnd ? "away" : "ok"));
   WP.ua.on("unregistered", () => wpStatus("Offline", "bad"));
   WP.ua.on("disconnected", () => wpStatus("Sem conexão", "bad"));
   WP.ua.on("registrationFailed", (e) => wpStatus(`Falha: ${e.cause}`, "bad"));
   WP.ua.on("newRTCSession", ({ session, originator, request }) => {
-    if (WP.session) { // já em ligação: recusa a segunda
-      if (originator === "remote") session.terminate({ status_code: 486, reason_phrase: "Busy Here" });
+    const incoming = originator === "remote";
+    if (incoming && (WP.session || wpPrefs().dnd)) { // ocupado ou não perturbe
+      session.terminate({ status_code: 486, reason_phrase: "Busy Here" });
+      if (WP.cfg?.custom) wpLocalHistory({ direction: "in", missed: true, number: session.remote_identity.uri.user, name: session.remote_identity.display_name });
       return;
     }
-    wpAttach(session, originator === "remote", request);
+    if (WP.session) return;
+    wpAttach(session, incoming, request);
   });
   WP.ua.start();
-  if (!window.PabxNative) wpAppLinks(); // dentro do próprio app não oferece baixar o app
+  if (!window.PabxNative && !c.custom) wpAppLinks(); // dentro do próprio app não oferece baixar o app
   WP.starting = false;
   if (WP_ONLY && WP_CHANNEL) WP_CHANNEL.postMessage("standalone-on");
 }
@@ -76,15 +115,20 @@ function wpBindMedia(pc) {
       wp$("wp-video").srcObject = stream;
       wp$("wp-video").classList.remove("hidden");
     } else {
-      wp$("wp-audio").srcObject = stream;
+      const audio = wp$("wp-audio");
+      audio.srcObject = stream;
+      const spk = wpPrefs().speaker;
+      if (spk && audio.setSinkId) audio.setSinkId(spk).catch(() => {});
     }
   });
 }
 
 function wpAttach(session, incoming, request) {
   WP.session = session; WP.muted = false; WP.held = false;
-  // teclas que quem ligou digitou desde a URA (e ao vivo durante a chamada)
-  const lid = incoming && request ? request.getHeader("X-PABX-Linkedid") : "";
+  const started = Date.now();
+  let answeredAt = 0;
+  // teclas que quem ligou digitou desde a URA (só no PABX UPDOWN)
+  const lid = incoming && request && !WP.cfg.custom ? request.getHeader("X-PABX-Linkedid") : "";
   const showDigits = async () => {
     try {
       const { digits } = await api("GET", `/webphone/digits/${encodeURIComponent(lid)}`, undefined, { tenant: false });
@@ -106,14 +150,15 @@ function wpAttach(session, incoming, request) {
   wp$("wp-answer").classList.toggle("hidden", !incoming);
   if (incoming) wpRing(true);
   if (incoming && window.PabxNative) PabxNative.incoming(String(who || number)); // app Windows/Android: notificação do sistema
+  if (incoming && wpPrefs().autoAnswer) setTimeout(() => WP.session === session && wp$("wp-answer").click(), 800);
   if (session.connection) wpBindMedia(session.connection);
   session.on("peerconnection", (e) => wpBindMedia(e.peerconnection));
   session.on("progress", () => !incoming && wpState("Tocando…"));
   session.on("accepted", () => {
+    answeredAt = Date.now();
     wpRing(false);
     wp$("wp-answer").classList.add("hidden");
-    const t0 = Date.now();
-    WP.timer = setInterval(() => wpState(`Em ligação · ${fmtDur(Math.round((Date.now() - t0) / 1000))}`, true), 1000);
+    WP.timer = setInterval(() => wpState(`Em ligação · ${fmtDur(Math.round((Date.now() - answeredAt) / 1000))}`, true), 1000);
     wpState("Em ligação · 0:00", true);
   });
   const end = (e) => {
@@ -121,7 +166,11 @@ function wpAttach(session, incoming, request) {
     if (window.PabxNative) PabxNative.ended();
     clearInterval(WP.timer);
     clearInterval(WP.digitsTimer);
-    setTimeout(wpHistory, 1500); // o registro (CDR) chega logo após desligar
+    if (WP.cfg?.custom) {
+      wpLocalHistory({ direction: incoming ? "in" : "out", missed: incoming && !answeredAt, number, name: who,
+        billsec: answeredAt ? Math.round((Date.now() - answeredAt) / 1000) : 0, start: new Date(started).toISOString() });
+    }
+    setTimeout(wpHistory, 1500); // no PABX UPDOWN o registro (CDR) chega logo após desligar
     const why = e?.cause && !["Terminated", "Canceled"].includes(e.cause) ? ` (${e.cause})` : "";
     wpState(`Encerrada${why}`);
     WP.session = null;
@@ -132,6 +181,7 @@ function wpAttach(session, incoming, request) {
       wp$("wp-video").srcObject = null;
       wp$("wp-door").classList.add("hidden");
       wp$("wp-answer").classList.add("hidden");
+      ["wp-mute", "wp-hold"].forEach((id) => wp$(id).classList.remove("on"));
       wp$("wp-peer").innerHTML = "";
       wp$("wp-digits").classList.add("hidden");
       wpState("");
@@ -146,18 +196,16 @@ function wpState(text, live = false) {
   wp$("wp-state").classList.toggle("live", live);
 }
 
-const WP_PC = { iceServers: [], rtcpMuxPolicy: "require" };
-
 function wpDial(target) {
-  target = String(target || wp$("wp-number").value).replace(/[^0-9*#+]/g, "");
+  target = String(target || wp$("wp-number").value).replace(/[^0-9A-Za-z*#+._-]/g, "");
   if (!target) return;
   if (!WP.ua || !WP.ua.isRegistered()) return toast(WP.error || "Webphone offline", true);
   if (WP.session) return toast("Já existe uma ligação em andamento", true);
   wp$("wp").classList.remove("hidden");
   WP.ua.call(`sip:${target}@${WP.cfg.domain}`, {
-    mediaConstraints: { audio: true, video: false },
+    mediaConstraints: { audio: wpAudioConstraint(), video: false },
     rtcOfferConstraints: { offerToReceiveAudio: true, offerToReceiveVideo: !!wpIntercom(target) },
-    pcConfig: WP_PC,
+    pcConfig: wpPc(),
   });
 }
 
@@ -180,7 +228,7 @@ function wpRing(on) {
 }
 
 function wpKey(k) {
-  if (WP.session && WP.session.isEstablished()) WP.session.sendDTMF(k, { transportType: "RFC2833" });
+  if (WP.session && WP.session.isEstablished()) WP.session.sendDTMF(k, { transportType: WP.cfg.dtmf });
   else wp$("wp-number").value += k;
 }
 
@@ -195,32 +243,83 @@ async function wpAppLinks() {
   wp$("wp-apps").classList.toggle("hidden", !any);
 }
 
+function wpLocalHistory(entry) {
+  let list = [];
+  try { list = JSON.parse(localStorage.getItem(WP_HIST_KEY) || "[]"); } catch { /* vazio */ }
+  list.unshift({ start: new Date().toISOString(), billsec: 0, name: "", ...entry });
+  localStorage.setItem(WP_HIST_KEY, JSON.stringify(list.slice(0, 100)));
+}
+
 async function wpHistory() {
   if (!WP.cfg) return;
   let items = [];
-  try { items = await api("GET", "/webphone/history", undefined, { tenant: false }); } catch { return; }
+  if (WP.cfg.custom) {
+    try { items = JSON.parse(localStorage.getItem(WP_HIST_KEY) || "[]"); } catch { /* vazio */ }
+  } else {
+    try { items = await api("GET", "/webphone/history", undefined, { tenant: false }); } catch { return; }
+  }
   wp$("wp-history").innerHTML = items.length ? items.map((h) => {
     const kind = h.missed ? ["Perdida", "missed", "in"] : h.direction === "in" ? ["Recebida", "in", "in"] : ["Feita", "out", "out"];
-    const name = h.name && !h.name.includes(h.number) ? h.name : h.name.replace(/"/g, "").split("<")[0].trim();
+    const raw = (h.name || "").replace(/"/g, "").split("<")[0].trim();
+    const name = raw && raw !== h.number ? raw : h.number;
     return `<button class="wp-hist ${kind[1]}" data-wpdial="${esc(h.number)}" title="Ligar para ${esc(h.number)}">
       <span class="wp-hist-ic">${ic(kind[2], "sm")}</span>
-      <span class="wp-hist-main"><b>${esc(name && name !== h.number ? name : h.number)}</b><small>${kind[0]} · ${esc(h.start ? new Date(h.start).toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }) : "")}</small></span>
+      <span class="wp-hist-main"><b>${esc(name)}</b><small>${kind[0]} · ${esc(h.start ? new Date(h.start).toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }) : "")}</small></span>
       <span class="wp-hist-dur">${h.billsec ? fmtDur(h.billsec) : ""}</span></button>`;
-  }).join("") : '<p class="muted" style="text-align:center">Nenhuma ligação ainda.</p>';
+  }).join("") : '<p class="muted" style="text-align:center;margin:8px 0">Nenhuma ligação ainda.</p>';
+}
+
+async function wpFillSettings() {
+  const f = wp$("wp-settings");
+  const acc = wpAccount(), prefs = wpPrefs();
+  ["mode", "ws", "domain", "user", "authUser", "password", "display", "ice", "dtmf"].forEach((k) => { if (f.elements[k]) f.elements[k].value = acc[k] || (k === "mode" ? "updown" : k === "dtmf" ? "RFC2833" : ""); });
+  if (WP_LOCAL || !state.token) f.elements.mode.value = "custom"; // sem login UPDOWN só existe a conta de outro PABX
+  f.elements.dnd.checked = !!prefs.dnd;
+  f.elements.autoAnswer.checked = !!prefs.autoAnswer;
+  f.classList.toggle("is-custom", f.elements.mode.value === "custom");
+  let devices = [];
+  try { devices = await navigator.mediaDevices.enumerateDevices(); } catch { /* sem permissão */ }
+  const opts = (kind, sel) => `<option value="">Padrão do sistema</option>` + devices.filter((d) => d.kind === kind && d.deviceId && d.deviceId !== "default")
+    .map((d, i) => `<option value="${esc(d.deviceId)}" ${d.deviceId === sel ? "selected" : ""}>${esc(d.label || `${kind === "audioinput" ? "Microfone" : "Alto-falante"} ${i + 1}`)}</option>`).join("");
+  f.elements.mic.innerHTML = opts("audioinput", prefs.mic);
+  f.elements.speaker.innerHTML = opts("audiooutput", prefs.speaker);
+  f.elements.speaker.disabled = !("setSinkId" in HTMLMediaElement.prototype);
+}
+
+function wpSaveSettings(ev) {
+  ev.preventDefault();
+  const f = wp$("wp-settings"), v = (k) => f.elements[k].value.trim();
+  const acc = { mode: v("mode") };
+  if (acc.mode === "custom") {
+    Object.assign(acc, { ws: v("ws"), domain: v("domain"), user: v("user"), authUser: v("authUser"), password: f.elements.password.value, display: v("display"), ice: v("ice"), dtmf: v("dtmf") });
+    if (!/^wss?:\/\/.+/i.test(acc.ws)) return toast("Informe o servidor WebSocket (wss://…)", true);
+    if (!acc.user) return toast("Informe o usuário SIP", true);
+  }
+  localStorage.setItem(WP_ACC_KEY, JSON.stringify(acc));
+  localStorage.setItem(WP_PREFS_KEY, JSON.stringify({ mic: v("mic"), speaker: v("speaker"), dnd: f.elements.dnd.checked, autoAnswer: f.elements.autoAnswer.checked }));
+  toast("Configurações salvas");
+  wpStop();
+  if (WP_ONLY) wp$("wp").classList.remove("hidden");
+  wpStart();
+  wpTab("keys");
 }
 
 function wpTab(tab) {
   document.querySelectorAll("[data-wptab]").forEach((b) => b.classList.toggle("on", b.dataset.wptab === tab));
   wp$("wp-history").classList.toggle("hidden", tab !== "history");
-  wp$("wp-keys").classList.toggle("hidden", tab === "history");
+  wp$("wp-keys").classList.toggle("hidden", tab !== "keys");
+  wp$("wp-settings").classList.toggle("hidden", tab !== "settings");
   if (tab === "history") wpHistory();
+  if (tab === "settings") wpFillSettings();
 }
 
 function wpInit() {
   if (WP_ONLY) wp$("wp").classList.remove("hidden");
   document.querySelectorAll("[data-wptab]").forEach((b) => (b.onclick = () => wpTab(b.dataset.wptab)));
+  wp$("wp-settings").onsubmit = wpSaveSettings;
+  wp$("wp-settings").elements.mode.onchange = (e) => wp$("wp-settings").classList.toggle("is-custom", e.target.value === "custom");
   wp$("wp-popout").onclick = () => {
-    const w = window.open("/webphone", "updown-webphone", "width=420,height=780");
+    const w = window.open("/webphone", "updown-webphone", "width=340,height=600");
     if (w) w.focus();
   };
   if (WP_CHANNEL) {
@@ -232,11 +331,11 @@ function wpInit() {
     if (WP_ONLY) addEventListener("pagehide", () => WP_CHANNEL.postMessage("standalone-off"));
     else WP_CHANNEL.postMessage("who");
   }
-  const keys = ["1", "2", "3", "4", "5", "6", "7", "8", "9", "*", "0", "#"];
-  wp$("wp-keys").innerHTML = keys.map((k) => `<button class="wp-key" data-key="${k}">${k}</button>`).join("");
+  const keys = [["1", ""], ["2", "ABC"], ["3", "DEF"], ["4", "GHI"], ["5", "JKL"], ["6", "MNO"], ["7", "PQRS"], ["8", "TUV"], ["9", "WXYZ"], ["*", ""], ["0", "+"], ["#", ""]];
+  wp$("wp-keys").innerHTML = keys.map(([k, l]) => `<button class="wp-key" data-key="${k}">${k}<small>${l}</small></button>`).join("");
   wp$("wp-keys").onclick = (e) => { const k = e.target.closest("[data-key]"); if (k) wpKey(k.dataset.key); };
   wp$("wp-fab").onclick = () => {
-    if (WP.standaloneOpen) return window.open("/webphone", "updown-webphone", "width=420,height=780")?.focus();
+    if (WP.standaloneOpen) return window.open("/webphone", "updown-webphone", "width=340,height=600")?.focus();
     wp$("wp").classList.toggle("hidden");
     if (WP.error) toast(WP.error, true);
   };
@@ -247,7 +346,7 @@ function wpInit() {
   wp$("wp-answer").onclick = () => {
     if (!WP.session) return;
     const icm = wpIntercom(WP.session.remote_identity.uri.user);
-    WP.session.answer({ mediaConstraints: { audio: true, video: false }, pcConfig: WP_PC });
+    WP.session.answer({ mediaConstraints: { audio: wpAudioConstraint(), video: false }, pcConfig: wpPc() });
     if (icm) toast(`Interfone ${icm.name}: use “Abrir porta” para liberar`);
   };
   wp$("wp-mute").onclick = () => {
@@ -262,10 +361,18 @@ function wpInit() {
     WP.held ? WP.session.hold() : WP.session.unhold();
     wp$("wp-hold").classList.toggle("on", WP.held);
   };
+  wp$("wp-transfer").onclick = () => { // transferência direta (cega) para o número digitado
+    const target = wp$("wp-number").value.replace(/[^0-9A-Za-z*#+._-]/g, "");
+    if (!WP.session || !WP.session.isEstablished()) return;
+    if (!target) return toast("Digite o número de destino e toque em transferir", true);
+    WP.session.refer(`sip:${target}@${WP.cfg.domain}`);
+    toast(`Transferindo para ${target}`);
+    wp$("wp-number").value = "";
+  };
   wp$("wp-door").onclick = () => {
     const code = wp$("wp-door").dataset.code;
     if (!code) return toast("Cadastre o código de abertura no interfone (Configuração › Interfones)", true);
-    WP.session.sendDTMF(code, { transportType: "RFC2833", duration: 160, interToneGap: 120 });
+    WP.session.sendDTMF(code, { transportType: WP.cfg.dtmf, duration: 160, interToneGap: 120 });
     toast("Código de abertura enviado");
   };
   wp$("wp-intercoms").onclick = (e) => { const b = e.target.closest("[data-wpcall]"); if (b) wpDial(b.dataset.wpcall); };
@@ -274,4 +381,9 @@ function wpInit() {
   addEventListener("beforeunload", () => WP.ua && WP.ua.stop());
 }
 wpInit();
-if (state.token && state.user) wpStart();
+if (WP_LOCAL) wp$("wp-settings").elements.mode.querySelector('[value="updown"]').remove(); // app sem servidor UPDOWN
+if (document.body.classList.contains("wp-guest") && !wpCustom()) { // primeira vez com outro PABX: abre a configuração
+  wp$("wp-settings").elements.mode.value = "custom";
+  wpTab("settings");
+}
+if ((state.token && state.user) || (WP_ONLY && wpCustom())) wpStart();

@@ -15,13 +15,16 @@ const isSuper = () => state.user?.role === "superadmin";
 const isAdmin = () => ["superadmin", "admin"].includes(state.user?.role);
 const isSupervisor = () => ["superadmin", "admin", "supervisor"].includes(state.user?.role);
 const WP_ONLY = location.pathname.replace(/\/$/, "") === "/webphone"; // webphone em janela própria / app
+// webphone embutido nos apps Windows/Android para usar com outros PABX (sem servidor UPDOWN)
+const WP_LOCAL = location.protocol === "app:" || location.hostname === "appassets.updown";
 const ic = (name, cls = "") => `<svg class="icon ${cls}" aria-hidden="true"><use href="#i-${name}"/></svg>`;
 const ROLE_LABEL = { superadmin: "Revendedor", admin: "Administrador", supervisor: "Supervisor", agent: "Agente" };
 
 // ---------------------------------------------------------------- identidade visual
 const BRAND_DEFAULT = {
   company_name: "UPDOWN Telecom", product_name: "PABX em Nuvem", tagline: "Telefonia em nuvem para o seu negócio",
-  primary_color: "#2100cf", accent_color: "#00bff2", sidebar_color: "#1b0688", logo: null, logo_dark: null, favicon: null,
+  primary_color: "#2100cf", accent_color: "#00bff2", sidebar_color: "#1b0688",
+  logo: "/static/brand/logo.png", logo_dark: "/static/brand/logo-dark.png", favicon: "/static/brand/favicon.png",
   support_phone: "", support_email: "", website: "",
 };
 state.branding = { ...BRAND_DEFAULT, ...(JSON.parse(localStorage.getItem("pabx_branding") || "null") || {}) };
@@ -1404,8 +1407,21 @@ async function refreshStatus() {
   } catch { /* ignora */ }
 }
 
+// Webphone com conta SIP de outro PABX: funciona sem login no painel UPDOWN (só na janela/app /webphone)
+const hasCustomSip = () => { try { const a = JSON.parse(localStorage.getItem("pabx_wp_account") || "{}"); return a.mode === "custom" && !!a.ws && !!a.user; } catch { return false; } };
+function wpGuest() {
+  $("#login-view").classList.add("hidden");
+  $("#app-view").classList.remove("hidden");
+  document.body.classList.add("wp-only", "wp-guest");
+  document.title = `Webphone · ${state.branding.company_name}`;
+}
+
 async function boot() {
-  if (!state.token || !state.user) { logout(); return; }
+  if (!state.token || !state.user) {
+    if (WP_ONLY && (hasCustomSip() || WP_LOCAL)) return wpGuest();
+    logout();
+    return;
+  }
   $("#login-view").classList.add("hidden");
   $("#app-view").classList.remove("hidden");
   $("#user-name").textContent = state.user.name;
@@ -1426,6 +1442,15 @@ async function boot() {
 }
 
 $("#login-form").onsubmit = login;
+if (WP_ONLY) {
+  $("#wp-guest").classList.remove("hidden");
+  $("#wp-guest").onclick = () => {
+    wpGuest();
+    wpTab("settings");
+    $("#wp-settings").elements.mode.value = "custom";
+    $("#wp-settings").classList.add("is-custom");
+  };
+}
 $("#logout").onclick = logout;
 $("#modal-close").onclick = closeModal;
 $("#modal").addEventListener("click", (ev) => { if (ev.target.id === "modal") closeModal(); });
@@ -1452,4 +1477,4 @@ loadBranding();
 boot();
 
 // app instalável (PWA); com certificado autoassinado o navegador recusa o service worker e segue como site
-if ("serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js").catch(() => {});
+if ("serviceWorker" in navigator && !WP_LOCAL) navigator.serviceWorker.register("/sw.js").catch(() => {});

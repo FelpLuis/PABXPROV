@@ -176,6 +176,19 @@ A opção “Falar o valor em aberto” usa `SayNumber` em português. Para isso
 `pabx/sys/reais.wav`, `pabx/sys/e.wav` e `pabx/sys/centavos.wav` (WAV 8 kHz mono).
 Sem esses arquivos o restante do call flow funciona normalmente — apenas o valor não é falado.
 
+## Webphone configurável (também para outros PABX)
+
+Aba ⚙ do webphone, como num softphone (3CX/MicroSIP):
+- **Conta:** "PABX UPDOWN" (automático, pelo login do painel) ou **"Conta SIP de outro PABX"**: servidor WebSocket
+  (`wss://…`), domínio, usuário, usuário de autenticação, senha, nome de exibição, STUN/TURN e DTMF (RFC2833/INFO).
+- **Áudio:** microfone e alto-falante. **Chamadas:** não perturbe e atendimento automático. Durante a ligação: mudo,
+  espera, **transferência** (digite o número e toque em transferir) e teclado DTMF.
+- Com outro PABX o histórico fica no próprio aparelho. O outro PABX precisa aceitar SIP por WebSocket/WebRTC
+  (FreePBX, Issabel, Asterisk, Kamailio, 3CX têm essa opção); SIP por UDP puro, como o do MicroSIP, navegador não faz.
+- Nos apps Windows/Android a opção **"Usar com outro PABX (conta SIP)"** usa o webphone embutido no app, sem servidor
+  UPDOWN e sem login. Certificado próprio do outro PABX: o app Windows pede para confirmar a impressão digital; no
+  Android o `wss://` precisa de certificado válido.
+
 ## Apps do webphone (Windows e Android)
 
 Não dependem do Chrome: o app Windows traz o próprio motor de navegador (Electron) e o Android usa o WebView do sistema.

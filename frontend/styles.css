@@ -540,3 +540,5 @@ body.wp-only .wp-brand { display: block; }
 body.wp-only .wp-brand img { max-height: 56px; max-width: 240px; }
 .wp-apps { margin-top: 10px; font-size: 12px; color: var(--muted); text-align: center; }
 .wp-apps a { margin-left: 8px; font-weight: 600; }
+.kv dd { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.copy-val { font-family: ui-monospace, monospace; }

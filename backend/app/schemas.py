@@ -239,6 +239,7 @@ class IntercomOut(ORM, IntercomBase):
     id: int
     tenant_id: int
     secret: str
+    sip_user: str
 
 
 class IvrOut(ORM, IvrBase):

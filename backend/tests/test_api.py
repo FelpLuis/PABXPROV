@@ -217,6 +217,8 @@ def test_intercom_virtual_trunk(client, admin):
                                             "dest_type": "extension", "dest_value": "1001"}, headers=admin)
     assert r.status_code == 201, r.text
     assert len(r.json()["secret"]) == 16
+    sip_user = r.json()["sip_user"]
+    assert sip_user.isdigit() and sip_user == str(80000 + r.json()["id"])  # porteiro Intelbras só aceita números
     r = client.post("/api/intercoms", json={"number": "9001", "name": "Garagem", "auth_mode": "ip",
                                             "ip_address": "192.168.0.50", "video": False, "dtmf_mode": "info"}, headers=admin)
     assert r.status_code == 201, r.text
@@ -226,10 +228,12 @@ def test_intercom_virtual_trunk(client, admin):
     assert "context=from-intercom-acme" in pjsip and "allow=alaw,ulaw,h264" in pjsip
     assert "set_var=PABX_ALLOW_EXTERNAL=0" in pjsip  # não usa as operadoras
     assert "match=192.168.0.50" in pjsip and "dtmf_mode=info" in pjsip
+    reg = pjsip.split(f"[{sip_user}]")  # porteiro com registro: endpoint/aor/auth com o nome do usuário numérico
+    assert "context=from-intercom-acme" in reg[1] and f"aors={sip_user}" in reg[1] and f"username={sip_user}" in "".join(reg[1:4])
     assert "[from-intercom-acme]" in dp and "exten => _[*0-9].,1,Set(__PABX_TENANT=acme)" in dp
     assert "Goto(ic-default-acme-${PABX_IC},s,1)" in dp
     assert "[ic-default-acme-9000]\nexten => s,1,Goto(t-acme,1001,1)" in dp
-    assert "exten => 9000,1,NoOp(Interfone 9000)" in dp
+    assert "exten => 9000,1,NoOp(Interfone 9000)" in dp and f"Gosub(sub-ext,s,1({sip_user},30))" in dp
 
 
 def test_device_state_normalization():

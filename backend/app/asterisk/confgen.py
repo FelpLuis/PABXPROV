@@ -131,8 +131,9 @@ def _pjsip_extension(ext: Extension, tenant: Tenant) -> str:
 
 def _pjsip_intercom(ic: Intercom, tenant: Tenant) -> str:
     """Porteiro IP como tronco SIP virtual: registra com usuário/senha ou é reconhecido pelo IP."""
-    ep = f"{tenant.slug}_{safe(ic.number)}"
+    ep = safe(ic.endpoint(tenant.slug))  # registro: "80001" (usuário numérico); por IP: {empresa}_{número}
     by_ip = ic.auth_mode == "ip" and ic.ip_address
+    aor = ep
     lines = [
         f"; Interfone {ic.number} - {safe_text(ic.name)} ({tenant.name})",
         f"[{ep}]",
@@ -141,7 +142,7 @@ def _pjsip_intercom(ic: Intercom, tenant: Tenant) -> str:
         "disallow=all",
         "allow=alaw,ulaw" + (",h264" if ic.video else ""),
         f"dtmf_mode={ic.dtmf_mode if ic.dtmf_mode in ('rfc4733', 'info', 'inband', 'auto') else 'rfc4733'}",
-        f"aors={ep}",
+        f"aors={aor}",
         f'callerid="{safe_text(ic.name) or ic.number}" <{safe(ic.number)}>',
         f"accountcode={tenant.slug}",
         "direct_media=no",
@@ -155,12 +156,12 @@ def _pjsip_intercom(ic: Intercom, tenant: Tenant) -> str:
     ]
     if not by_ip:
         lines.append(f"auth={ep}")
-    lines += ["", f"[{ep}]", "type=aor", "qualify_frequency=60"]
+    lines += ["", f"[{aor}]", "type=aor", "qualify_frequency=60"]
     if by_ip:
         lines += [f"contact=sip:{safe(ic.ip_address)}:5060", "", f"[{ep}]", "type=identify", f"endpoint={ep}", f"match={safe(ic.ip_address)}"]
     else:
         lines += ["max_contacts=1", "remove_existing=yes", "", f"[{ep}]", "type=auth", "auth_type=userpass",
-                  f"username={ep}", f"password={safe(ic.secret)}"]
+                  f"username={ic.sip_user}", f"password={safe(ic.secret)}"]
     return "\n".join(lines) + "\n"
 
 
@@ -277,7 +278,7 @@ def _tenant_dialplan(
     # ramais podem chamar o porteiro (atender / ver a câmera)
     for ic in intercoms:
         num = safe(ic.number)
-        out += [f"exten => {num},1,NoOp(Interfone {num})", f" same => n,Gosub(sub-ext,s,1({slug}_{num},30))", " same => n,Hangup()"]
+        out += [f"exten => {num},1,NoOp(Interfone {num})", f" same => n,Gosub(sub-ext,s,1({safe(ic.endpoint(slug))},30))", " same => n,Hangup()"]
 
     for ext in extensions:
         num = safe(ext.number)

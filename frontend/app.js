@@ -627,16 +627,31 @@ pages.intercoms = async (el) => {
   el.querySelectorAll("[data-icsip]").forEach((b) => (b.onclick = () => guard(async () => {
     const r = rows.find((x) => x.id === Number(b.dataset.icsip));
     const s = await api("GET", "/system/status", undefined, { tenant: false });
-    const tenant = state.tenants.find((t) => t.id === r.tenant_id);
-    const user = `${tenant ? tenant.slug : ""}_${r.number}`;
-    openModal(`Porteiro ${r.number} · ${r.name}`, `<p class="muted" style="margin-top:0">No porteiro Intelbras (menu <b>SIP</b> da interface web do equipamento):</p>
-      <dl class="kv">${r.auth_mode === "ip"
-        ? `<dt>Modo</dt><dd>Chamada direta por IP (sem servidor SIP)</dd><dt>IP do PABX</dt><dd>${esc(s.sip_host)}</dd><dt>Porta</dt><dd>${s.sip_port}</dd><dt>IP do porteiro cadastrado</dt><dd>${esc(r.ip_address)}</dd>`
-        : `<dt>Servidor SIP</dt><dd>${esc(s.sip_host)}</dd><dt>Porta</dt><dd>${s.sip_port} (UDP)</dd><dt>Usuário / Ramal</dt><dd>${esc(user)}</dd><dt>Usuário de autenticação</dt><dd>${esc(user)}</dd><dt>Senha</dt><dd>${esc(r.secret)}</dd>`}
-        <dt>Botão de chamada</dt><dd>número do ramal, fila ou URA a chamar (ex.: 1001)</dd>
-        <dt>DTMF</dt><dd>${r.dtmf_mode === "rfc4733" ? "RFC2833" : esc(r.dtmf_mode)}</dd>
-        <dt>Código de abertura</dt><dd>${esc(r.door_code || "o configurado no porteiro")}</dd></dl>
-      <p class="muted" style="margin-bottom:0">Quem atende digita o código de abertura no telefone para liberar a porta. O porteiro só chama números internos (não usa as operadoras).</p>`);
+    // mesma ordem e nomes da tela "Configurações SIP" dos porteiros Intelbras (ex.: SS 1520 W)
+    const row = (label, value, copy = true) => `<dt>${esc(label)}</dt><dd>${copy
+      ? `<span class="copy-val">${esc(value)}</span><button class="btn ghost small" data-copy="${esc(value)}" aria-label="Copiar ${esc(label)}">${ic("check", "sm")}Copiar</button>`
+      : esc(value)}</dd>`;
+    const button = r.dest_value ? r.dest_value : "o ramal ou fila que deve atender (ex.: 1001)";
+    openModal(`Porteiro ${r.number} · ${r.name}`, (r.auth_mode === "ip"
+      ? `<p class="muted" style="margin-top:0">Modo por IP: o porteiro chama o PABX direto, sem conta SIP.</p>
+        <dl class="kv">${row("IP do PABX", s.sip_host)}${row("Porta", String(s.sip_port))}${row("IP do porteiro cadastrado", r.ip_address, false)}</dl>`
+      : `<p class="muted" style="margin-top:0">No porteiro Intelbras: <b>Intercomunicação › Configurações SIP</b>. Preencha assim e clique em <b>Aplicar</b>:</p>
+        <dl class="kv">
+          ${row("Tipo de Conta", "Conta SIP1", false)}
+          ${row("Conta SIP", "Ativar", false)}
+          ${row("Modo Intercom", "Desligado", false)}
+          ${row("Tipo de Servidor", "a opção de servidor SIP padrão/Asterisk, se houver (senão mantenha SS/PVIP)", false)}
+          ${row("IP ou Domínio", s.sip_host)}
+          ${row("Porta", String(s.sip_port))}
+          ${row("Usuário", r.sip_user)}
+          ${row("Senha", r.secret)}
+          ${row("Porta Cliente", "5063 (padrão do aparelho, pode manter)", false)}
+        </dl>
+        <h4>Depois, em <b>Configuração do botão</b></h4>
+        <dl class="kv">${row("Número a chamar", button, !!r.dest_value)}${row("Código de abertura (DTMF)", r.door_code || "o configurado no aparelho", !!r.door_code)}</dl>`) +
+      `<p class="muted" style="margin-bottom:0">O status da conta no porteiro deve ficar verde (registrado). Quem atende digita o código de abertura para liberar a porta; o porteiro só chama números internos.</p>`, (body) => {
+      body.querySelectorAll("[data-copy]").forEach((c) => (c.onclick = () => navigator.clipboard?.writeText(c.dataset.copy).then(() => toast("Copiado"))));
+    });
   })));
 };
 

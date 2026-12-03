@@ -186,6 +186,11 @@ def device_state(raw: str | None) -> str:
 
 
 async def _live_snapshot(tenant: Tenant) -> dict:
+    from ..db import SessionLocal
+    from ..models import Intercom
+
+    with SessionLocal() as db:  # porteiros com registro têm endpoint numérico (ex.: 80001), sem o prefixo da empresa
+        ic_by_ep = {ic.endpoint(tenant.slug): ic.number for ic in db.scalars(select(Intercom).where(Intercom.tenant_id == tenant.id))}
     ami = get_ami()
     if not ami or not ami.connected:
         return {"connected": False, "channels": [], "endpoints": []}
@@ -214,6 +219,9 @@ async def _live_snapshot(tenant: Tenant) -> dict:
     states = {e.get("ObjectName", ""): device_state(e.get("DeviceState")) for e in endpoints}
     for e in endpoints:
         name = e.get("ObjectName", "")
+        if name in ic_by_ep:
+            eps.append({"type": "interfone", "name": ic_by_ep[name], "endpoint": name, "state": device_state(e.get("DeviceState"))})
+            continue
         if name.startswith(prefix) and name.endswith("w") and name[:-1] in states:
             continue  # webphone: somado ao ramal abaixo
         if name.startswith(prefix):

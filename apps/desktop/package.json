@@ -4,7 +4,7 @@
   "version": "1.1.0",
   "description": "Webphone UPDOWN para Windows",
   "main": "main.js",
-  "author": "UPDOWN INTERNET",
+  "author": "UPDOWN Internet",
   "license": "UNLICENSED",
   "private": true,
   "scripts": {

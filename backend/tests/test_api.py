@@ -152,7 +152,7 @@ def test_reseller_summary(client, root, tenant):
 
 def test_branding(client, root, admin):
     b = client.get("/api/branding").json()  # público
-    assert b["company_name"] == "UPDOWN Internet" and b["primary_color"] == "#2100cf"
+    assert b["company_name"] == "UPDOWN INTERNET" and b["primary_color"] == "#2100cf"
     assert b["logo"] == "/static/brand/logo.png" and b["favicon"] == "/static/brand/favicon.png"  # pacote oficial
     payload = {**{k: b[k] for k in ("company_name", "product_name", "tagline", "support_phone", "support_email", "website")},
                "primary_color": "#ff0000", "accent_color": "#00ff00", "sidebar_color": "#000000"}
@@ -264,7 +264,7 @@ def test_webphone(client, admin, tenant):
     pjsip = (TMP / "conf" / "pjsip_pabx.conf").read_text()
     dp = (TMP / "conf" / "extensions_pabx.conf").read_text()
     web = pjsip.split("[acme_1001w]")[1]
-    assert "webrtc=yes" in web and "allow=opus,ulaw,alaw,vp8,h264" in web and "rtp_timeout=30" in web
+    assert "webrtc=yes" in web and "allow=ulaw,alaw,vp8,h264" in web and "rtp_timeout=30" in web
     assert "Gosub(sub-ext,s,1(acme_1001,30,acme_1001w))" in dp
     assert "exten => 1001,hint,PJSIP/acme_1001&PJSIP/acme_1001w" in dp
 

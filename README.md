@@ -176,6 +176,25 @@ A opção “Falar o valor em aberto” usa `SayNumber` em português. Para isso
 `pabx/sys/reais.wav`, `pabx/sys/e.wav` e `pabx/sys/centavos.wav` (WAV 8 kHz mono).
 Sem esses arquivos o restante do call flow funciona normalmente — apenas o valor não é falado.
 
+## Apps do webphone (Windows e Android)
+
+Não dependem do Chrome: o app Windows traz o próprio motor de navegador (Electron) e o Android usa o WebView do sistema.
+No primeiro uso pedem o endereço do servidor (ex.: `https://190.111.110.14:48443`) e mostram a impressão digital do
+certificado para confirmar; depois disso só aceitam aquele certificado (se mudar, a conexão é bloqueada).
+
+| | Windows | Android |
+|---|---|---|
+| Código | `apps/desktop` | `apps/android` |
+| Gerar | `apps/desktop/build.sh` → `dist/UPDOWN-Webphone-Setup-*.exe` e versão portátil `.zip` | `apps/android/build.sh` → `dist/UPDOWN-Webphone-*.apk` |
+| Requisitos de build (Linux) | Node 18+, `nsis`, `zip`, Python + Pillow | `openjdk-17-jdk-headless android-sdk-platform-23 aapt zipalign apksigner dalvik-exchange` |
+| Em segundo plano | fecha para a bandeja; opção "Iniciar com o Windows" | serviço em primeiro plano + pedido para ignorar economia de bateria |
+| Chamada recebida | notificação do Windows e janela em destaque | notificação em tela cheia |
+
+- **Assinatura do Android:** `apps/android/release.keystore` + `keystore.properties` (fora do Git). Guarde-os:
+  atualizações do APK precisam da mesma chave, senão o Android recusa instalar por cima.
+- O `.exe` não é assinado digitalmente: o Windows SmartScreen mostra "Editor desconhecido" (Mais informações → Executar
+  assim mesmo). Para remover o aviso é preciso um certificado de assinatura de código.
+
 ## Desenvolvimento e testes
 
 ```bash

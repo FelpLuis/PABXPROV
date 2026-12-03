@@ -1,0 +1,120 @@
+// UPDOWN Webphone para Windows: janela própria com o /webphone do servidor PABX.
+// Traz o próprio motor de navegador (não depende do Chrome instalado).
+const { app, BrowserWindow, Tray, Menu, Notification, dialog, ipcMain, session, nativeImage } = require("electron");
+const fs = require("fs");
+const path = require("path");
+
+const ICON = path.join(__dirname, "icon.png");
+const CONFIG = () => path.join(app.getPath("userData"), "config.json");
+let win = null, tray = null, quitting = false;
+
+function loadConfig() {
+  try { return JSON.parse(fs.readFileSync(CONFIG(), "utf8")); } catch { return {}; }
+}
+function saveConfig(cfg) {
+  fs.mkdirSync(path.dirname(CONFIG()), { recursive: true });
+  fs.writeFileSync(CONFIG(), JSON.stringify(cfg, null, 2));
+}
+
+// Endereço digitado pelo usuário: só http(s), sem caminho
+function normalizeServer(raw) {
+  let s = String(raw || "").trim();
+  if (!/^https?:\/\//i.test(s)) s = "https://" + s;
+  const u = new URL(s);
+  return `${u.protocol}//${u.host}`;
+}
+
+function openWebphone() {
+  const cfg = loadConfig();
+  if (!cfg.server) return win.loadFile(path.join(__dirname, "setup.html"));
+  win.loadURL(`${cfg.server}/webphone`).catch(() => {});
+}
+
+function createWindow() {
+  win = new BrowserWindow({
+    width: 420, height: 820, minWidth: 360, minHeight: 600, title: "UPDOWN Webphone", icon: ICON,
+    backgroundColor: "#050816", autoHideMenuBar: true,
+    webPreferences: { preload: path.join(__dirname, "preload.js"), contextIsolation: true, nodeIntegration: false, backgroundThrottling: false },
+  });
+  win.setMenu(null);
+  // fechar a janela só esconde: o webphone continua registrado para receber ligações
+  win.on("close", (e) => { if (!quitting) { e.preventDefault(); win.hide(); } });
+  win.webContents.on("did-fail-load", (_e, code, desc, url, isMain) => {
+    if (isMain && code !== -3) win.loadFile(path.join(__dirname, "setup.html"), { query: { erro: `${desc} (${url})` } });
+  });
+  // links externos não abrem dentro do app
+  win.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
+  openWebphone();
+}
+
+function createTray() {
+  tray = new Tray(nativeImage.createFromPath(ICON).resize({ width: 16, height: 16 }));
+  tray.setToolTip("UPDOWN Webphone");
+  tray.setContextMenu(Menu.buildFromTemplate([
+    { label: "Abrir webphone", click: () => { win.show(); win.focus(); } },
+    { label: "Trocar servidor…", click: () => { win.show(); win.loadFile(path.join(__dirname, "setup.html")); } },
+    { type: "separator" },
+    { label: "Iniciar com o Windows", type: "checkbox", checked: app.getLoginItemSettings().openAtLogin,
+      click: (m) => app.setLoginItemSettings({ openAtLogin: m.checked, args: ["--hidden"] }) },
+    { label: "Sair", click: () => { quitting = true; app.quit(); } },
+  ]));
+  tray.on("click", () => { win.isVisible() ? win.focus() : win.show(); });
+}
+
+// Certificado autoassinado do servidor: confirma a impressão digital uma vez e depois só aceita a mesma (fixação)
+app.on("certificate-error", (event, _wc, url, _error, cert, callback) => {
+  const cfg = loadConfig();
+  if (!cfg.server || new URL(url).host !== new URL(cfg.server).host) return callback(false);
+  event.preventDefault();
+  if (cfg.fingerprint === cert.fingerprint) return callback(true);
+  if (cfg.fingerprint) {
+    dialog.showMessageBoxSync(win, { type: "error", title: "Certificado diferente",
+      message: "O certificado do servidor mudou e a conexão foi bloqueada por segurança.",
+      detail: `Esperado: ${cfg.fingerprint}\nRecebido: ${cert.fingerprint}\n\nSe o servidor foi reinstalado, use "Trocar servidor…" no ícone da bandeja.` });
+    return callback(false);
+  }
+  const ok = dialog.showMessageBoxSync(win, { type: "question", buttons: ["Confiar", "Cancelar"], defaultId: 1, cancelId: 1,
+    title: "Confirmar certificado do servidor",
+    message: `O servidor ${new URL(url).host} usa um certificado próprio.`,
+    detail: `Confira com o administrador se a impressão digital é esta:\n\n${cert.fingerprint}\n\nEla será lembrada e qualquer mudança será bloqueada.` }) === 0;
+  if (ok) saveConfig({ ...cfg, fingerprint: cert.fingerprint });
+  callback(ok);
+});
+
+ipcMain.handle("save-server", (_e, raw) => {
+  const server = normalizeServer(raw);
+  const cfg = loadConfig();
+  saveConfig({ server, fingerprint: cfg.server === server ? cfg.fingerprint : undefined });
+  openWebphone();
+  return server;
+});
+ipcMain.handle("current-server", () => loadConfig().server || "");
+
+ipcMain.on("incoming", (_e, who) => {
+  win.show(); win.flashFrame(true);
+  if (Notification.isSupported()) {
+    const n = new Notification({ title: "Chamada recebida", body: String(who || ""), icon: ICON, urgency: "critical" });
+    n.on("click", () => { win.show(); win.focus(); });
+    n.show();
+  }
+});
+ipcMain.on("ended", () => win && win.flashFrame(false));
+
+if (!app.requestSingleInstanceLock()) {
+  app.quit();
+} else {
+  app.on("second-instance", () => { if (win) { win.show(); win.focus(); } });
+  app.whenReady().then(() => {
+    app.setAppUserModelId("br.com.updown.webphone");
+    // microfone, câmera e notificações só para o servidor configurado
+    session.defaultSession.setPermissionRequestHandler((wc, permission, cb) => {
+      const server = loadConfig().server;
+      const fromServer = server && wc.getURL().startsWith(server);
+      cb(fromServer && ["media", "notifications", "audioCapture", "videoCapture"].includes(permission));
+    });
+    createWindow();
+    createTray();
+    if (process.argv.includes("--hidden")) win.hide();
+  });
+  app.on("before-quit", () => { quitting = true; });
+}

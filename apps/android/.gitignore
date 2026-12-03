@@ -1,0 +1,7 @@
+gen/
+obj/
+out/
+dist/
+res/mipmap-*/
+release.keystore
+keystore.properties

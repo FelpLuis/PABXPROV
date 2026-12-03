@@ -29,9 +29,13 @@ fi
 PASS="$(sed -n 's/^storePassword=//p' keystore.properties)"
 
 aapt package -f -m -J gen -M AndroidManifest.xml -S res -I "$ANDROID_JAR"
-javac -nowarn -source 8 -target 8 -bootclasspath "$ANDROID_JAR" -d obj $(find gen src -name '*.java') 2>&1 | grep -v "^warning\|^Note\|bootstrap class path" || true
+# -encoding: o código tem acentos; sem isso falha em servidores sem locale UTF-8
+javac -nowarn -encoding UTF-8 -source 8 -target 8 -bootclasspath "$ANDROID_JAR" -d obj $(find gen src -name '*.java') 2>&1 \
+  | { grep -v "^warning\|^Note\|bootstrap class path" || true; }
+[ "${PIPESTATUS[0]}" -eq 0 ] || { echo "ERRO: falha ao compilar o Java" >&2; exit 1; }
 dalvik-exchange --dex --output=out/classes.dex obj
 aapt package -f -M AndroidManifest.xml -S res -I "$ANDROID_JAR" -F out/unsigned.apk
+[ -s out/classes.dex ] || { echo "ERRO: classes.dex não foi gerado" >&2; exit 1; }
 (cd out && aapt add unsigned.apk classes.dex >/dev/null)
 zipalign -f -p 4 out/unsigned.apk out/aligned.apk
 apksigner sign --ks release.keystore --ks-pass "pass:$PASS" --ks-key-alias updown \

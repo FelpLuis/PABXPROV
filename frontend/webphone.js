@@ -56,6 +56,7 @@ async function wpStart() {
     wpAttach(session, originator === "remote", request);
   });
   WP.ua.start();
+  if (!window.PabxNative) wpAppLinks(); // dentro do próprio app não oferece baixar o app
   WP.starting = false;
   if (WP_ONLY && WP_CHANNEL) WP_CHANNEL.postMessage("standalone-on");
 }
@@ -181,6 +182,17 @@ function wpRing(on) {
 function wpKey(k) {
   if (WP.session && WP.session.isEstablished()) WP.session.sendDTMF(k, { transportType: "RFC2833" });
   else wp$("wp-number").value += k;
+}
+
+async function wpAppLinks() {
+  let any = false;
+  for (const id of ["wp-app-win", "wp-app-android"]) {
+    const a = wp$(id);
+    const ok = await fetch(a.getAttribute("href"), { method: "HEAD" }).then((r) => r.ok).catch(() => false);
+    a.classList.toggle("hidden", !ok);
+    any = any || ok;
+  }
+  wp$("wp-apps").classList.toggle("hidden", !any);
 }
 
 async function wpHistory() {

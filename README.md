@@ -10,7 +10,7 @@ direto do **IXC Provedor**.
 | Central telefônica | Asterisk 20 (PJSIP) |
 | API + painel | Python (FastAPI) + SPA em JavaScript puro |
 | Banco de dados | PostgreSQL 16 |
-| Implantação | Nativa em Ubuntu 24.04 (VM/LXC Proxmox) ou Docker Compose |
+| Implantação | Nativa em Ubuntu 22.04/24.04 (VM/LXC Proxmox) ou Docker Compose |
 
 ## Funcionalidades
 
@@ -23,13 +23,21 @@ direto do **IXC Provedor**.
 - Painel moderno e responsivo (computador, tablet e celular), com modo claro/escuro.
 - Identidade visual configurável em *Revenda › Identidade visual*: nome, logotipo (versões para fundo claro e escuro),
   cores principal/destaque/menu, frase da tela de login e contatos de suporte — aplicados em todo o painel e no login.
-  Vem configurado como **UPDOWN Telecom**.
+  Vem com a identidade **UPDOWN** (logos, favicon e paleta oficiais em `frontend/brand/`).
 
 **PABX (por empresa)**
 - Ramais SIP (criação em lote, senha gerada, dados para configurar o aparelho/softphone, WebRTC opcional).
 - Um ou **vários troncos SIP** por empresa (com registro ou por IP), limite de canais, prefixo de discagem e bina.
 - Rotas de entrada por DID com **horário de atendimento**; destino padrão por tronco.
 - Rotas de saída por padrão de discagem com **failover** entre troncos.
+- **Interfones / portarias (Intelbras e outros porteiros IP SIP):** cada porteiro vira um tronco SIP virtual
+  (registro com usuário/senha ou por IP fixo), chama **qualquer número interno** da empresa (ramal, fila, URA), aceita
+  vídeo H.264 e repassa o DTMF de abertura da porta. Nunca disca para fora pelas operadoras. Os ramais também podem
+  ligar para o porteiro.
+- **Webphone no navegador** (botão flutuante em todas as telas): liga para ramais, números externos pelos troncos e
+  interfones; recebe chamadas junto com o telefone de mesa (inclusive das filas); teclado DTMF, mudo, espera, vídeo do
+  porteiro e botão **Abrir porta**. Usa o ramal vinculado ao usuário (Usuários › Editar › Ramal) e conecta pela mesma
+  porta HTTPS do painel; nada novo para liberar no firewall. Números do registro de chamadas viram clique-para-ligar.
 - Filas de atendimento (rodízio, tocar todos, menos recente...), URAs com menu de teclas, upload de áudios
   (convertidos automaticamente para o formato do Asterisk).
 - **Todas as ligações registradas** (CDR): entrada, saída, interna e discador, com filtros, exportação CSV e
@@ -77,7 +85,7 @@ direto do **IXC Provedor**.
 
 ## Instalação no Proxmox / sem Docker (recomendado)
 
-Em uma VM ou container LXC **Ubuntu 24.04**:
+Em uma VM ou container LXC **Ubuntu 22.04 ou 24.04**:
 
 ```bash
 git clone -b claude/epic-ptolemy-l7scpu https://github.com/FelpLuis/PABXPROV.git /root/PABXPROV

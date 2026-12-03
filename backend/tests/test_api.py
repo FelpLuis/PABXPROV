@@ -101,7 +101,7 @@ def test_full_pbx_config_generation(client, admin):
     assert "GotoIfTime(08:00-18:00,mon&tue&wed&thu&fri,*,*?open)" in dialplan
     assert f"Gosub(sub-outbound,s,1(trunk_acme_{trunk['id']},0${{OUTNUM}},1133334444,30))" in dialplan
     assert f"[in-acme-{trunk['id']}]" in dialplan and "exten => +1133334444,1" in dialplan
-    assert "[acme-600]" in queues and "member => PJSIP/acme_1001,0,1001 Ana,PJSIP/acme_1001" in queues
+    assert "[acme-600]" in queues and "member => Local/1001@ring-acme/n,0,1001 Ana,hint:1001@ring-acme" in queues
 
 
 def test_injection_is_sanitized(client, admin):
@@ -151,7 +151,8 @@ def test_reseller_summary(client, root, tenant):
 
 def test_branding(client, root, admin):
     b = client.get("/api/branding").json()  # público
-    assert b["company_name"] == "UPDOWN Telecom" and b["logo"] is None
+    assert b["company_name"] == "UPDOWN Telecom" and b["primary_color"] == "#2100cf"
+    assert b["logo"] == "/static/brand/logo.png" and b["favicon"] == "/static/brand/favicon.png"  # pacote oficial
     payload = {**{k: b[k] for k in ("company_name", "product_name", "tagline", "support_phone", "support_email", "website")},
                "primary_color": "#ff0000", "accent_color": "#00ff00", "sidebar_color": "#000000"}
     assert client.put("/api/branding", json=payload, headers=admin).status_code == 403
@@ -172,7 +173,8 @@ def test_branding_favicon_and_bundled_assets(client, root, tmp_path, monkeypatch
     r = client.post("/api/branding/logo?variant=icon", files={"file": ("f.png", ico, "image/png")}, headers=root)
     assert r.status_code == 200 and r.json()["favicon"].startswith("data:image/png;base64,")
     assert client.post("/api/branding/logo?variant=xx", files={"file": ("f.png", ico, "image/png")}, headers=root).status_code == 422
-    assert client.delete("/api/branding/logo?variant=icon", headers=root).json()["favicon"] is None
+    # removido o envio, volta ao favicon oficial embutido
+    assert client.delete("/api/branding/logo?variant=icon", headers=root).json()["favicon"] == "/static/brand/favicon.png"
 
     # arquivos oficiais embutidos em frontend/brand/
     monkeypatch.setattr(branding, "BRAND_DIR", tmp_path)
@@ -191,9 +193,9 @@ def test_panel_ip_allowlist(monkeypatch):
 
     from fastapi.testclient import TestClient
 
-    from app import main
+    from app import main, security
 
-    monkeypatch.setattr(main, "ALLOWED_NETWORKS", [ipaddress.ip_network("190.111.108.146/32")])
+    monkeypatch.setattr(security, "ALLOWED_NETWORKS", [ipaddress.ip_network("190.111.108.146/32")])
     allowed = TestClient(main.app, client=("190.111.108.146", 50000))
     blocked = TestClient(main.app, client=("203.0.113.9", 50000))
     local = TestClient(main.app, client=("127.0.0.1", 50000))
@@ -201,3 +203,67 @@ def test_panel_ip_allowlist(monkeypatch):
     assert blocked.get("/api/health").status_code == 403
     assert blocked.get("/").status_code == 403
     assert local.get("/api/health").status_code == 200
+
+
+def test_intercom_virtual_trunk(client, admin):
+    from .conftest import TMP
+
+    client.post("/api/extensions", json={"number": "1001", "name": "Portaria"}, headers=admin)
+    # número já usado por ramal
+    assert client.post("/api/intercoms", json={"number": "1001", "name": "x"}, headers=admin).status_code == 409
+    # modo IP exige IP
+    assert client.post("/api/intercoms", json={"number": "9001", "name": "x", "auth_mode": "ip"}, headers=admin).status_code == 422
+    r = client.post("/api/intercoms", json={"number": "9000", "name": "Portão Social", "door_code": "*1",
+                                            "dest_type": "extension", "dest_value": "1001"}, headers=admin)
+    assert r.status_code == 201, r.text
+    assert len(r.json()["secret"]) == 16
+    r = client.post("/api/intercoms", json={"number": "9001", "name": "Garagem", "auth_mode": "ip",
+                                            "ip_address": "192.168.0.50", "video": False, "dtmf_mode": "info"}, headers=admin)
+    assert r.status_code == 201, r.text
+
+    pjsip = (TMP / "conf" / "pjsip_pabx.conf").read_text()
+    dp = (TMP / "conf" / "extensions_pabx.conf").read_text()
+    assert "context=from-intercom-acme" in pjsip and "allow=alaw,ulaw,h264" in pjsip
+    assert "set_var=PABX_ALLOW_EXTERNAL=0" in pjsip  # não usa as operadoras
+    assert "match=192.168.0.50" in pjsip and "dtmf_mode=info" in pjsip
+    assert "[from-intercom-acme]" in dp and "exten => _[*0-9].,1,Set(__PABX_TENANT=acme)" in dp
+    assert "Goto(ic-default-acme-${PABX_IC},s,1)" in dp
+    assert "[ic-default-acme-9000]\nexten => s,1,Goto(t-acme,1001,1)" in dp
+    assert "exten => 9000,1,NoOp(Interfone 9000)" in dp
+
+
+def test_device_state_normalization():
+    from app.routers.calls import device_state
+
+    assert [device_state(x) for x in ("Not in use", "In use", "Unavailable", "Ring+Inuse", "Ringing", "On Hold", None)] == \
+        ["NOT_INUSE", "INUSE", "UNAVAILABLE", "RINGINUSE", "RINGING", "ONHOLD", ""]
+
+
+def test_webphone(client, admin, tenant):
+    from .conftest import TMP
+
+    ext = client.post("/api/extensions", json={"number": "1001", "name": "Ana"}, headers=admin).json()
+    client.post("/api/intercoms", json={"number": "9000", "name": "Portão", "door_code": "*1"}, headers=admin)
+    # sem ramal vinculado ao usuário
+    assert client.get("/api/webphone/config", headers=admin).status_code == 404
+    me = client.get("/api/auth/me", headers=admin).json()
+    me.update(extension_id=ext["id"])
+    assert client.put(f"/api/users/{me['id']}", json=me, headers=admin).status_code == 200
+    cfg = client.get("/api/webphone/config", headers=admin).json()
+    assert cfg["username"] == "acme_1001w" and cfg["password"] == ext["secret"]
+    assert cfg["intercoms"] == [{"number": "9000", "name": "Portão", "door_code": "*1"}]
+
+    pjsip = (TMP / "conf" / "pjsip_pabx.conf").read_text()
+    dp = (TMP / "conf" / "extensions_pabx.conf").read_text()
+    web = pjsip.split("[acme_1001w]")[1]
+    assert "webrtc=yes" in web and "allow=opus,ulaw,alaw,vp8,h264" in web and "rtp_timeout=30" in web
+    assert "Gosub(sub-ext,s,1(acme_1001,30,acme_1001w))" in dp
+    assert "exten => 1001,hint,PJSIP/acme_1001&PJSIP/acme_1001w" in dp
+
+    # túnel WebSocket exige token válido
+    import pytest
+    from starlette.websockets import WebSocketDisconnect
+
+    with pytest.raises(WebSocketDisconnect):
+        with client.websocket_connect("/api/webphone/ws?token=invalido") as ws:
+            ws.receive_text()

@@ -29,6 +29,12 @@ router = APIRouter()
 
 
 # ---------------- CDR ----------------
+def agent_channel_prefixes(tenant: Tenant, ext: Extension) -> list[str]:
+    """Canais de um ramal: aparelho, webphone e o canal local usado pelas filas."""
+    ep = f"PJSIP/{tenant.slug}_{ext.number}"
+    return [f"{ep}-", f"{ep}w-", f"Local/{ext.number}@ring-{tenant.slug}-"]
+
+
 def _cdr_query(db: Session, tenant: Tenant, user: User, filters: dict):
     tz = ZoneInfo(get_settings().timezone)
     q = select(CallRecord).where(CallRecord.tenant_id == tenant.id)
@@ -46,8 +52,8 @@ def _cdr_query(db: Session, tenant: Tenant, user: User, filters: dict):
         ext = db.get(Extension, user.extension_id) if user.extension_id else None
         if not ext:
             return q.where(CallRecord.id == -1)
-        ep = f"PJSIP/{tenant.slug}_{ext.number}-%"
-        q = q.where(or_(CallRecord.channel.like(ep), CallRecord.dstchannel.like(ep)))
+        pats = [f"{p}%" for p in agent_channel_prefixes(tenant, ext)]
+        q = q.where(or_(*[c.like(p) for p in pats for c in (CallRecord.channel, CallRecord.dstchannel)]))
     return q
 
 
@@ -128,8 +134,8 @@ def get_recording(
     tenant = db.get(Tenant, tid)
     if user.role == "agent":
         ext = db.get(Extension, user.extension_id) if user.extension_id else None
-        ep = f"PJSIP/{tenant.slug}_{ext.number}-" if ext else None
-        if not ep or not ((rec.channel or "").startswith(ep) or (rec.dstchannel or "").startswith(ep)):
+        prefixes = tuple(agent_channel_prefixes(tenant, ext)) if ext else ()
+        if not prefixes or not ((rec.channel or "").startswith(prefixes) or (rec.dstchannel or "").startswith(prefixes)):
             raise HTTPException(403, "Sem permissão")
     base = Path(get_settings().recordings_dir).resolve()
     path = (base / rec.recording).resolve()
@@ -173,6 +179,12 @@ async def dashboard(tenant: Tenant = Depends(tenant_scope), db: Session = Depend
 
 
 # ---------------- ao vivo ----------------
+def device_state(raw: str | None) -> str:
+    """AMI devolve "Not in use", "In use", "Ring+Inuse"...; o painel usa NOT_INUSE, INUSE, RINGINUSE."""
+    s = (raw or "").upper().replace(" ", "_").replace("+", "")
+    return {"NOT_IN_USE": "NOT_INUSE", "IN_USE": "INUSE", "ON_HOLD": "ONHOLD"}.get(s, s)
+
+
 async def _live_snapshot(tenant: Tenant) -> dict:
     ami = get_ami()
     if not ami or not ami.connected:
@@ -199,12 +211,19 @@ async def _live_snapshot(tenant: Tenant) -> dict:
         if c.get("AccountCode") == tenant.slug
     ]
     eps = []
+    states = {e.get("ObjectName", ""): device_state(e.get("DeviceState")) for e in endpoints}
     for e in endpoints:
         name = e.get("ObjectName", "")
+        if name.startswith(prefix) and name.endswith("w") and name[:-1] in states:
+            continue  # webphone: somado ao ramal abaixo
         if name.startswith(prefix):
-            eps.append({"type": "ramal", "name": name[len(prefix):], "endpoint": name, "state": e.get("DeviceState")})
+            st = device_state(e.get("DeviceState"))
+            web = states.get(name + "w", "UNAVAILABLE")
+            if st in ("UNAVAILABLE", "INVALID", "") and web not in ("UNAVAILABLE", "INVALID", ""):
+                st = web  # só o webphone está conectado
+            eps.append({"type": "ramal", "name": name[len(prefix):], "endpoint": name, "state": st})
         elif name.startswith(trunk_prefix):
-            eps.append({"type": "tronco", "name": name, "endpoint": name, "state": e.get("DeviceState")})
+            eps.append({"type": "tronco", "name": name, "endpoint": name, "state": device_state(e.get("DeviceState"))})
     return {"connected": True, "channels": chans, "endpoints": eps}
 
 

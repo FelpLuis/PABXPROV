@@ -219,6 +219,28 @@ class IvrBase(BaseModel):
     _num = field_validator("number")(_check_number)
 
 
+class IntercomBase(BaseModel):
+    number: str
+    name: str = Field(min_length=1, max_length=120)
+    secret: str | None = Field(default=None, min_length=8, max_length=64, pattern=r"^[A-Za-z0-9]+$")
+    auth_mode: Literal["register", "ip"] = "register"
+    ip_address: str | None = Field(default=None, pattern=r"^\d{1,3}(\.\d{1,3}){3}$")
+    dtmf_mode: Literal["rfc4733", "info", "inband", "auto"] = "rfc4733"
+    video: bool = True
+    door_code: str | None = Field(default=None, max_length=10, pattern=r"^[0-9*#]*$")
+    dest_type: DestType | None = None
+    dest_value: str | None = None
+    active: bool = True
+
+    _num = field_validator("number")(_check_number)
+
+
+class IntercomOut(ORM, IntercomBase):
+    id: int
+    tenant_id: int
+    secret: str
+
+
 class IvrOut(ORM, IvrBase):
     id: int
     tenant_id: int

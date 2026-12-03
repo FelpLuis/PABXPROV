@@ -165,6 +165,27 @@ class OutboundRoute(Base):
     active: Mapped[bool] = mapped_column(Boolean, default=True)
 
 
+class Intercom(Base):
+    """Porteiro/interfone IP (ex.: Intelbras XPE): tronco SIP virtual que chama qualquer número interno."""
+
+    __tablename__ = "intercoms"
+    __table_args__ = (UniqueConstraint("tenant_id", "number"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    tenant_id: Mapped[int] = mapped_column(ForeignKey("tenants.id", ondelete="CASCADE"), index=True)
+    number: Mapped[str] = mapped_column(String(10))
+    name: Mapped[str] = mapped_column(String(120))
+    secret: Mapped[str] = mapped_column(String(64))
+    auth_mode: Mapped[str] = mapped_column(String(10), default="register")  # register | ip
+    ip_address: Mapped[str | None] = mapped_column(String(45))
+    dtmf_mode: Mapped[str] = mapped_column(String(10), default="rfc4733")
+    video: Mapped[bool] = mapped_column(Boolean, default=True)
+    door_code: Mapped[str | None] = mapped_column(String(10))  # informativo: código DTMF de abertura configurado no porteiro
+    dest_type: Mapped[str | None] = mapped_column(String(20))  # destino quando o porteiro chama sem número
+    dest_value: Mapped[str | None] = mapped_column(String(32))
+    active: Mapped[bool] = mapped_column(Boolean, default=True)
+
+
 class Queue(Base):
     """Fila de atendimento (call center)."""
 

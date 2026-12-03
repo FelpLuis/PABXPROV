@@ -2,6 +2,7 @@
 import base64
 import hashlib
 import hmac
+import ipaddress
 import os
 import secrets
 from datetime import datetime, timedelta, timezone
@@ -37,6 +38,33 @@ def verify_password(password: str, stored: str) -> bool:
 def generate_secret(length: int = 16) -> str:
     alphabet = "abcdefghijkmnopqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789"
     return "".join(secrets.choice(alphabet) for _ in range(length))
+
+
+def _allowed_networks() -> list:
+    return [ipaddress.ip_network(i.strip(), strict=False) for i in get_settings().panel_allowed_ips.split(",") if i.strip()]
+
+
+ALLOWED_NETWORKS = _allowed_networks()
+
+
+def ip_allowed(host: str | None) -> bool:
+    """Painel/API/webphone só para os IPs de PABX_PANEL_ALLOWED_IPS (vazio = todos). Loopback sempre."""
+    if not ALLOWED_NETWORKS:
+        return True
+    try:
+        ip = ipaddress.ip_address(host or "")
+    except ValueError:
+        return False
+    return ip.is_loopback or any(ip in net for net in ALLOWED_NETWORKS)
+
+
+def user_from_token(token: str, db: Session) -> User | None:
+    try:
+        payload = jwt.decode(token, get_settings().secret_key, algorithms=["HS256"])
+        user = db.get(User, int(payload["sub"]))
+    except (jwt.PyJWTError, KeyError, ValueError):
+        return None
+    return user if user and user.active else None
 
 
 def create_token(user: User) -> str:

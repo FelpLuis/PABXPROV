@@ -4,9 +4,13 @@
    execução a partir de Sistema > Identidade visual. Os valores abaixo são padrões.
    ============================================================================= */
 :root {
-  --brand: #1650d8;
-  --accent: #0fb5ae;
-  --sidebar-bg: #0b1530;
+  /* Paleta UPDOWN: #2100cf azul elétrico · #00bff2 ciano · #c16ffd lilás · #1b0688 índigo · #01017a · #03317f · #9579b7 */
+  --brand: #2100cf;
+  --accent: #00bff2;
+  --sidebar-bg: #1b0688;
+  --brand-3: #c16ffd;
+  --brand-ink: var(--brand);
+  --brand-grad: linear-gradient(90deg, var(--accent) 0%, var(--brand) 55%, var(--brand-3) 100%);
   --brand-strong: color-mix(in oklab, var(--brand) 82%, black);
   --brand-soft: color-mix(in oklab, var(--brand) 12%, var(--surface));
   --brand-ring: color-mix(in oklab, var(--brand) 35%, transparent);
@@ -41,6 +45,7 @@
   color-scheme: light;
 }
 :root[data-theme="dark"] {
+  --brand-ink: color-mix(in oklab, var(--brand) 45%, white);
   --bg: #0b1220;
   --surface: #131c2e;
   --surface-2: #182338;
@@ -63,12 +68,12 @@
 * { box-sizing: border-box; }
 html, body { height: 100%; }
 body { margin: 0; font: 14px/1.5 var(--font); background: var(--bg); color: var(--text); -webkit-font-smoothing: antialiased; }
-a { color: var(--brand); }
+a { color: var(--brand-ink); }
 .hidden { display: none !important; }
 .muted { color: var(--muted); }
 .error { color: var(--crit); min-height: 1.2em; font-size: 13px; }
 h1, h2, h3, h4 { margin: 0; line-height: 1.25; color: var(--text); }
-h2 { font-size: 20px; font-weight: 650; }
+h2 { font-size: 22px; font-weight: 700; letter-spacing: -.01em; }
 h3 { font-size: 15px; font-weight: 600; }
 h4 { font-size: 13px; font-weight: 600; margin: 14px 0 8px; }
 code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; background: var(--surface-2); border: 1px solid var(--border); padding: 1px 6px; border-radius: 6px; }
@@ -79,7 +84,7 @@ code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 1
 
 /* ---------------------------------------------------------------- marca */
 .brand-mark { display: inline-flex; align-items: center; gap: 10px; text-decoration: none; color: inherit; min-width: 0; }
-.brand-mark img { max-height: 36px; max-width: 170px; object-fit: contain; display: block; }
+.brand-mark img { max-height: 40px; max-width: 180px; object-fit: contain; display: block; }
 .brand-icon { width: 36px; height: 36px; border-radius: 10px; object-fit: contain; flex-shrink: 0; }
 .brand-logo-fallback { width: 36px; height: 36px; border-radius: 10px; display: grid; place-items: center; flex-shrink: 0;
   background: linear-gradient(135deg, var(--brand), var(--accent)); color: #fff; box-shadow: 0 6px 14px -6px var(--brand); }
@@ -91,11 +96,13 @@ code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 1
 /* ---------------------------------------------------------------- login */
 .login { min-height: 100vh; display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(380px, .9fr); }
 .login-hero { position: relative; overflow: hidden; color: #fff; padding: 48px 56px; display: flex; flex-direction: column; justify-content: space-between;
-  background: radial-gradient(1200px 600px at 110% -10%, color-mix(in oklab, var(--accent) 55%, transparent), transparent 60%),
-              linear-gradient(150deg, var(--brand) 0%, var(--sidebar-bg) 78%); }
+  background: radial-gradient(900px 520px at 105% -5%, color-mix(in oklab, var(--accent) 50%, transparent), transparent 60%),
+              radial-gradient(700px 520px at -10% 110%, color-mix(in oklab, var(--brand-3) 45%, transparent), transparent 60%),
+              linear-gradient(150deg, var(--brand) 0%, var(--sidebar-bg) 70%, #01017a 100%); }
+.login-hero::before { content: ""; position: absolute; left: 0; right: 0; top: 0; height: 4px; background: var(--brand-grad); }
 .login-hero::after { content: ""; position: absolute; inset: auto -120px -160px auto; width: 460px; height: 460px; border-radius: 50%;
   border: 60px solid rgba(255, 255, 255, .06); }
-.login-hero .brand-mark img { max-height: 48px; max-width: 240px; }
+.login-hero .brand-mark img { max-height: 64px; max-width: 300px; }
 .login-hero h1 { color: #fff; font-size: clamp(28px, 3.2vw, 42px); font-weight: 750; letter-spacing: -.02em; max-width: 520px; margin-bottom: 14px; }
 .login-hero p { font-size: 16px; opacity: .85; max-width: 480px; margin: 0; }
 .login-features { display: grid; gap: 14px; margin-top: 32px; max-width: 460px; position: relative; z-index: 1; }
@@ -123,7 +130,8 @@ code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 1
 .sidebar nav .group { padding: 16px 10px 6px; font-size: 10.5px; font-weight: 700; text-transform: uppercase; letter-spacing: .09em; color: rgba(200, 208, 224, .5); }
 .sidebar nav a { display: flex; align-items: center; gap: 11px; padding: 9px 10px; margin: 1px 0; color: #c8d0e0; text-decoration: none; border-radius: 9px; font-weight: 500; position: relative; }
 .sidebar nav a:hover { background: rgba(255, 255, 255, .06); color: #fff; }
-.sidebar nav a.active { background: color-mix(in oklab, var(--brand) 85%, transparent); color: #fff; box-shadow: 0 8px 18px -10px var(--brand); }
+.sidebar nav a.active { background: linear-gradient(90deg, var(--brand), color-mix(in oklab, var(--brand) 60%, var(--brand-3))); color: #fff; box-shadow: 0 10px 22px -12px var(--brand-3); }
+.sidebar nav a.active::before { content: ""; position: absolute; left: -12px; top: 8px; bottom: 8px; width: 4px; border-radius: 0 4px 4px 0; background: var(--accent); }
 .sidebar-foot { padding: 14px 18px; border-top: 1px solid rgba(255, 255, 255, .06); font-size: 12px; color: rgba(200, 208, 224, .65); }
 .sidebar-foot a { color: inherit; }
 .backdrop { position: fixed; inset: 0; background: rgba(6, 10, 22, .5); z-index: 35; backdrop-filter: blur(2px); }
@@ -171,7 +179,7 @@ main { margin-left: var(--sidebar-w); min-height: 100vh; display: flex; flex-dir
 .btn:hover { background: var(--surface-2); border-color: var(--muted); }
 .btn:active { transform: translateY(1px); }
 .btn:disabled { opacity: .5; cursor: not-allowed; }
-.btn.primary { background: var(--brand); border-color: var(--brand); color: #fff; box-shadow: 0 6px 14px -8px var(--brand); }
+.btn.primary { background: linear-gradient(135deg, var(--brand), color-mix(in oklab, var(--brand) 70%, var(--brand-3))); border-color: var(--brand); color: #fff; box-shadow: 0 8px 16px -8px var(--brand); }
 .btn.primary:hover { background: var(--brand-strong); border-color: var(--brand-strong); }
 .btn.ghost { background: transparent; border-color: transparent; box-shadow: none; }
 .btn.ghost:hover { background: var(--surface-2); }
@@ -198,7 +206,7 @@ select[multiple] { min-height: 130px; padding: 6px; }
 .help { font-weight: 400; font-size: 12px; color: var(--muted); }
 .days { display: flex; flex-wrap: wrap; gap: 6px; }
 .days label { flex-direction: row; align-items: center; gap: 6px; padding: 6px 10px; border: 1px solid var(--border-strong); border-radius: 999px; font-weight: 500; color: var(--text); cursor: pointer; }
-.days label:has(input:checked) { background: var(--brand-soft); border-color: var(--brand); color: var(--brand); }
+.days label:has(input:checked) { background: var(--brand-soft); border-color: var(--brand); color: var(--brand-ink); }
 .days input { width: 14px; height: 14px; }
 fieldset { border: 1px solid var(--border); border-radius: var(--radius); padding: 16px; margin: 18px 0 0; min-width: 0; background: var(--surface-2); }
 legend { font-weight: 650; padding: 0 8px; color: var(--text); }
@@ -215,7 +223,7 @@ legend { font-weight: 650; padding: 0 8px; color: var(--text); }
 
 .stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(165px, 1fr)); gap: 14px; margin-bottom: 16px; }
 .stat { display: flex; gap: 14px; align-items: center; padding: 16px 18px; }
-.stat .chip { width: 44px; height: 44px; border-radius: 12px; display: grid; place-items: center; background: var(--brand-soft); color: var(--brand); flex-shrink: 0; }
+.stat .chip { width: 44px; height: 44px; border-radius: 12px; display: grid; place-items: center; background: var(--brand-soft); color: var(--brand-ink); flex-shrink: 0; }
 .stat .chip.accent { background: var(--accent-soft); color: color-mix(in oklab, var(--accent) 70%, var(--text)); }
 .stat .chip.good { background: var(--good-bg); color: var(--good); }
 .stat .chip.warn { background: var(--warn-bg); color: var(--warn); }
@@ -235,7 +243,7 @@ legend { font-weight: 650; padding: 0 8px; color: var(--text); }
 .badge.warn { background: var(--warn-bg); color: var(--warn); border-color: transparent; }
 .badge.serious { background: var(--serious-bg); color: var(--serious); border-color: transparent; }
 .badge.bad { background: var(--crit-bg); color: var(--crit); border-color: transparent; }
-.badge.brand { background: var(--brand-soft); color: var(--brand); border-color: transparent; }
+.badge.brand { background: var(--brand-soft); color: var(--brand-ink); border-color: transparent; }
 
 /* ---------------------------------------------------------------- tabelas */
 .table-wrap { overflow-x: auto; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); box-shadow: var(--shadow-sm); }
@@ -354,3 +362,151 @@ audio { height: 34px; max-width: 260px; }
 .swatches { display: flex; gap: 8px; }
 .swatches i { width: 28px; height: 28px; border-radius: 8px; display: inline-block; border: 1px solid var(--border); }
 @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
+
+/* faixa da marca sob o topo */
+.topbar::after { content: ""; position: absolute; left: 0; right: 0; bottom: -1px; height: 2px; background: var(--brand-grad); opacity: .85; }
+.stat { transition: box-shadow .2s, transform .2s; }
+.stat:hover { box-shadow: var(--shadow); transform: translateY(-1px); }
+
+/* =============================================================================
+   Camada futurista: fundo dinâmico, vidro fosco, brilho neon
+   ============================================================================= */
+:root { --glass-card: color-mix(in oklab, var(--surface) 88%, transparent); --glass: color-mix(in oklab, var(--surface) 78%, transparent); --glass-border: color-mix(in oklab, var(--border) 80%, transparent); --fx-opacity: .45; }
+:root[data-theme="dark"] {
+  --bg: #050816;
+  --surface: #0d1330;
+  --surface-2: #121a3d;
+  --border: #222c57;
+  --border-strong: #2f3b70;
+  --glass: color-mix(in oklab, var(--surface) 62%, transparent);
+  --glass-card: color-mix(in oklab, var(--surface) 80%, transparent);
+  --glass-border: rgba(140, 160, 255, .14);
+  --grid: #1e2850;
+  --fx-opacity: 1;
+}
+body { background: var(--bg); }
+#login-view, #app-view, .modal, .toast { position: relative; z-index: 1; }
+.modal, .toast { position: fixed; }
+
+.bg-fx { position: fixed; inset: 0; z-index: 0; overflow: hidden; pointer-events: none; }
+.aurora { position: absolute; width: 60vmax; height: 60vmax; border-radius: 50%; opacity: calc(.55 * var(--fx-opacity)); will-change: transform; }
+.aurora.a1 { background: radial-gradient(circle, color-mix(in oklab, var(--brand) 85%, transparent) 0%, transparent 62%); top: -22vmax; left: -12vmax; animation: drift1 26s ease-in-out infinite alternate; }
+.aurora.a2 { background: radial-gradient(circle, color-mix(in oklab, var(--accent) 70%, transparent) 0%, transparent 60%); bottom: -26vmax; right: -14vmax; animation: drift2 32s ease-in-out infinite alternate; }
+.aurora.a3 { background: radial-gradient(circle, color-mix(in oklab, var(--brand-3) 65%, transparent) 0%, transparent 60%); top: 30%; left: 40%; width: 42vmax; height: 42vmax; animation: drift3 38s ease-in-out infinite alternate; }
+@keyframes drift1 { to { transform: translate(18vw, 14vh) scale(1.15); } }
+@keyframes drift2 { to { transform: translate(-16vw, -12vh) scale(1.2); } }
+@keyframes drift3 { to { transform: translate(-22vw, 10vh) scale(.85); } }
+.grid-fx { position: absolute; inset: -60px; opacity: calc(.5 * var(--fx-opacity));
+  background-image: linear-gradient(color-mix(in oklab, var(--accent) 22%, transparent) 1px, transparent 1px),
+                    linear-gradient(90deg, color-mix(in oklab, var(--accent) 22%, transparent) 1px, transparent 1px);
+  background-size: 56px 56px; animation: gridpan 20s linear infinite;
+  -webkit-mask-image: radial-gradient(ellipse at 50% 40%, #000 10%, transparent 70%); mask-image: radial-gradient(ellipse at 50% 40%, #000 10%, transparent 70%); }
+@keyframes gridpan { to { transform: translate(56px, 56px); } }
+#bg-net { position: absolute; inset: 0; width: 100%; height: 100%; opacity: var(--fx-opacity); }
+
+/* vidro fosco */
+/* desfoque só nas peças únicas; nos cartões ele recalcula a cada quadro da animação e pesa (25 vs 55 fps) */
+.card, .table-wrap, .user-chip { background: var(--glass-card); border-color: var(--glass-border); }
+.topbar, .modal-head, .modal-box, .toast {
+  background: var(--glass); border-color: var(--glass-border);
+  -webkit-backdrop-filter: blur(16px) saturate(1.4); backdrop-filter: blur(16px) saturate(1.4); }
+.modal-box { background: color-mix(in oklab, var(--surface) 90%, transparent); }
+thead th { background: color-mix(in oklab, var(--surface-2) 70%, transparent); }
+.sidebar { background: linear-gradient(180deg, color-mix(in oklab, var(--sidebar-bg) 92%, transparent), color-mix(in oklab, #01017a 94%, transparent)); border-right: 1px solid var(--glass-border); }
+input, select, textarea { background: color-mix(in oklab, var(--surface) 70%, transparent); }
+:root[data-theme="dark"] .status-row, :root[data-theme="dark"] .ext, :root[data-theme="dark"] fieldset { background: color-mix(in oklab, var(--surface-2) 60%, transparent); }
+
+/* brilho neon */
+:root[data-theme="dark"] .card { box-shadow: 0 0 0 1px rgba(120, 140, 255, .04), 0 20px 40px -24px rgba(0, 0, 0, .8); }
+.stat { position: relative; overflow: hidden; }
+.stat::after { content: ""; position: absolute; inset: 0; border-radius: inherit; padding: 1px; background: var(--brand-grad); opacity: 0; transition: opacity .25s;
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0); -webkit-mask-composite: xor; mask-composite: exclude; pointer-events: none; }
+.stat:hover::after { opacity: 1; }
+:root[data-theme="dark"] .stat .value { background: linear-gradient(90deg, #fff, color-mix(in oklab, var(--accent) 55%, white)); -webkit-background-clip: text; background-clip: text; color: transparent; }
+:root[data-theme="dark"] .stat .chip { box-shadow: 0 0 18px -4px color-mix(in oklab, var(--brand-ink) 60%, transparent); }
+:root[data-theme="dark"] .btn.primary { box-shadow: 0 0 22px -6px color-mix(in oklab, var(--brand) 90%, var(--brand-3)); }
+:root[data-theme="dark"] .bars .col span { box-shadow: 0 0 12px -2px var(--series-1); }
+#ast-status.ok .dot { animation: pulse 2s ease-in-out infinite; }
+@keyframes pulse { 50% { box-shadow: 0 0 0 5px color-mix(in oklab, var(--good) 25%, transparent); } }
+
+/* entrada animada do conteúdo */
+.page > * { animation: rise .45s cubic-bezier(.2, .7, .2, 1) both; }
+.page > *:nth-child(2) { animation-delay: .05s; } .page > *:nth-child(3) { animation-delay: .1s; } .page > *:nth-child(4) { animation-delay: .15s; }
+.stats > .stat { animation: rise .5s cubic-bezier(.2, .7, .2, 1) both; }
+.stats > .stat:nth-child(2) { animation-delay: .05s; } .stats > .stat:nth-child(3) { animation-delay: .1s; } .stats > .stat:nth-child(4) { animation-delay: .15s; }
+.stats > .stat:nth-child(5) { animation-delay: .2s; } .stats > .stat:nth-child(6) { animation-delay: .25s; }
+@keyframes rise { from { opacity: 0; transform: translateY(12px); } }
+
+/* login: painel de vidro sobre o fundo animado */
+.login-hero { background: linear-gradient(150deg, color-mix(in oklab, var(--brand) 55%, transparent), color-mix(in oklab, var(--sidebar-bg) 40%, transparent)); }
+.login-hero::after { animation: spin 40s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }
+.login-panel { background: transparent; }
+.login-card { background: var(--glass); border: 1px solid var(--glass-border); border-radius: 20px; padding: 32px 28px;
+  -webkit-backdrop-filter: blur(20px) saturate(1.4); backdrop-filter: blur(20px) saturate(1.4); box-shadow: 0 30px 60px -30px rgba(0, 0, 0, .6); }
+
+/* =============================================================================
+   Tutorial guiado
+   ============================================================================= */
+.tour-spot { position: fixed; z-index: 90; border-radius: 12px; pointer-events: none; transition: all .3s cubic-bezier(.2, .7, .2, 1);
+  box-shadow: 0 0 0 4px color-mix(in oklab, var(--accent) 80%, transparent), 0 0 30px 6px color-mix(in oklab, var(--accent) 45%, transparent), 0 0 0 9999px rgba(3, 6, 20, .62); }
+.tour-pop { position: fixed; z-index: 91; width: min(360px, calc(100vw - 24px)); padding: 18px 18px 14px; border-radius: 16px; color: var(--text);
+  background: color-mix(in oklab, var(--surface) 92%, transparent); border: 1px solid var(--glass-border); box-shadow: var(--shadow-lg);
+  -webkit-backdrop-filter: blur(18px); backdrop-filter: blur(18px); animation: pop .2s ease; }
+.tour-pop::before { content: ""; position: absolute; left: 0; right: 0; top: 0; height: 3px; border-radius: 16px 16px 0 0; background: var(--brand-grad); }
+.tour-pop h3 { display: flex; gap: 8px; align-items: center; font-size: 16px; margin-bottom: 6px; }
+.tour-pop h3 .icon { color: var(--accent); }
+.tour-pop p { margin: 0 0 14px; color: var(--text-2); }
+.tour-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.tour-dots { display: flex; gap: 5px; }
+.tour-dots i { width: 7px; height: 7px; border-radius: 50%; background: var(--border-strong); }
+.tour-dots i.on { background: var(--accent); box-shadow: 0 0 8px var(--accent); }
+.tour-pop.center { left: 50% !important; top: 50% !important; transform: translate(-50%, -50%); width: min(420px, calc(100vw - 24px)); text-align: center; }
+.tour-pop.center .tour-foot { justify-content: center; }
+.tour-backdrop { position: fixed; inset: 0; z-index: 89; background: rgba(3, 6, 20, .55); -webkit-backdrop-filter: blur(2px); backdrop-filter: blur(2px); }
+@media (prefers-reduced-motion: reduce) { .aurora, .grid-fx, .page > *, .stat, .tour-spot { animation: none !important; } }
+
+/* =============================================================================
+   Webphone
+   ============================================================================= */
+.link-btn { background: none; border: 0; padding: 0; font: inherit; color: var(--brand-ink); cursor: pointer; text-decoration: underline dotted; }
+.wp-fab { position: fixed; right: 22px; bottom: 22px; z-index: 95; /* acima do tutorial (89-91): o telefone nunca fica bloqueado */ width: 58px; height: 58px; border-radius: 50%; border: 0; cursor: pointer; color: #fff;
+  background: linear-gradient(135deg, var(--brand), var(--brand-3)); box-shadow: 0 10px 30px -8px var(--brand), 0 0 0 1px rgba(255,255,255,.15) inset; display: grid; place-items: center; transition: transform .15s; }
+.wp-fab:hover { transform: scale(1.06); }
+.wp-fab::after { content: ""; position: absolute; top: 6px; right: 6px; width: 12px; height: 12px; border-radius: 50%; background: var(--muted); border: 2px solid var(--bg); }
+.wp-fab.online::after { background: var(--good); box-shadow: 0 0 10px var(--good); }
+.wp { position: fixed; right: 22px; bottom: 92px; z-index: 96; width: 330px; max-height: calc(100vh - 120px); overflow: auto; padding: 14px; border-radius: 20px;
+  background: color-mix(in oklab, var(--surface) 90%, transparent); border: 1px solid var(--glass-border); box-shadow: var(--shadow-lg);
+  -webkit-backdrop-filter: blur(18px); backdrop-filter: blur(18px); animation: pop .18s ease; }
+.wp::before { content: ""; position: absolute; left: 0; right: 0; top: 0; height: 3px; border-radius: 20px 20px 0 0; background: var(--brand-grad); }
+.wp-head { display: flex; align-items: center; gap: 8px; margin-bottom: 10px; }
+.wp-head > div { flex: 1; display: flex; flex-direction: column; min-width: 0; }
+.wp-me { font-size: 12px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.wp-video { width: 100%; aspect-ratio: 16 / 10; border-radius: 12px; background: #000; object-fit: cover; margin-bottom: 10px; box-shadow: 0 0 0 1px var(--glass-border); }
+.wp-call-info { text-align: center; min-height: 8px; }
+.wp-peer b { display: block; font-size: 18px; }
+.wp-peer span { font-size: 13px; color: var(--muted); }
+.wp-state { font-size: 13px; color: var(--muted); margin: 2px 0 8px; }
+.wp-state.live { color: var(--good); }
+.wp-dial { display: flex; gap: 8px; margin-bottom: 10px; }
+.wp-dial input { font-size: 17px; letter-spacing: .04em; }
+.wp-dial .btn { width: 46px; flex-shrink: 0; }
+.wp-keys { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-bottom: 10px; }
+.wp-key { height: 46px; border-radius: 14px; border: 1px solid var(--glass-border); background: color-mix(in oklab, var(--surface-2) 70%, transparent); color: var(--text);
+  font: 600 19px var(--font); cursor: pointer; transition: background .12s, box-shadow .12s; }
+.wp-key:hover { background: var(--brand-soft); box-shadow: 0 0 14px -4px var(--accent); }
+.wp-key:active { transform: scale(.96); }
+.wp-actions { display: flex; flex-wrap: wrap; gap: 6px; justify-content: center; }
+.wp-btn { flex: 1 1 calc(33% - 6px); display: flex; flex-direction: column; align-items: center; gap: 3px; padding: 8px 4px; border-radius: 12px; cursor: pointer;
+  border: 1px solid var(--glass-border); background: color-mix(in oklab, var(--surface-2) 70%, transparent); color: var(--text); font: 500 11.5px var(--font); }
+.wp-btn.on { background: var(--warn-bg); color: var(--warn); }
+.wp-btn.answer { background: var(--good); color: #fff; border-color: transparent; flex-basis: 100%; flex-direction: row; justify-content: center; font-size: 14px; padding: 11px; animation: pulse 1.2s infinite; }
+.wp-btn.door { background: linear-gradient(135deg, var(--accent), var(--brand)); color: #fff; border-color: transparent; flex-basis: 100%; flex-direction: row; justify-content: center; font-size: 14px; padding: 11px; }
+.wp-btn.hangup { background: var(--crit); color: #fff; border-color: transparent; }
+.wp:not(.in-call) #wp-mute, .wp:not(.in-call) #wp-hold, .wp:not(.in-call) #wp-hangup { display: none; }
+.wp-intercoms { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
+.wp-intercoms:empty { display: none; }
+@media (max-width: 720px) {
+  .wp { left: 8px; right: 8px; bottom: 84px; width: auto; }
+  .wp-fab { right: 14px; bottom: 14px; }
+}

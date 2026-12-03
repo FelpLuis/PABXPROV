@@ -11,7 +11,11 @@ class Base(DeclarativeBase):
 
 
 _settings = get_settings()
-_connect_args = {"check_same_thread": False} if _settings.database_url.startswith("sqlite") else {}
+if _settings.database_url.startswith("sqlite"):
+    _connect_args = {"check_same_thread": False}
+else:
+    # UTF-8 sempre: clusters criados como SQL_ASCII fariam o driver devolver bytes em vez de texto
+    _connect_args = {"client_encoding": "utf8"}
 engine = create_engine(_settings.database_url, pool_pre_ping=True, connect_args=_connect_args)
 SessionLocal = sessionmaker(bind=engine, autoflush=False, expire_on_commit=False)
 

@@ -20,7 +20,7 @@ const ROLE_LABEL = { superadmin: "Revendedor", admin: "Administrador", superviso
 // ---------------------------------------------------------------- identidade visual
 const BRAND_DEFAULT = {
   company_name: "UPDOWN Telecom", product_name: "PABX em Nuvem", tagline: "Telefonia em nuvem para o seu negócio",
-  primary_color: "#1650d8", accent_color: "#0fb5ae", sidebar_color: "#0b1530", logo: null, logo_dark: null, favicon: null,
+  primary_color: "#2100cf", accent_color: "#00bff2", sidebar_color: "#1b0688", logo: null, logo_dark: null, favicon: null,
   support_phone: "", support_email: "", website: "",
 };
 state.branding = { ...BRAND_DEFAULT, ...(JSON.parse(localStorage.getItem("pabx_branding") || "null") || {}) };
@@ -125,7 +125,9 @@ async function login(ev) {
 function logout() {
   localStorage.removeItem("pabx_token");
   localStorage.removeItem("pabx_user");
+  if (window.wpStop) wpStop();
   state.token = null; state.user = null;
+  closeTour();
   $("#app-view").classList.add("hidden");
   $("#login-view").classList.remove("hidden");
 }
@@ -144,6 +146,7 @@ const CONTACT_STATUS = {
   optout: "Não ligar", callback: "Retornar", completed: "Concluído", paid: "Pago (IXC)", paid_claimed: "Diz que pagou",
   no_answer: "Não atendeu", busy: "Ocupado", failed: "Falha", congestion: "Congestionado", no_input: "Sem resposta", machine: "Caixa postal",
 };
+const dialLink = (n) => (/^[0-9*#+]{2,20}$/.test(n || "") ? `<button class="link-btn" data-wpdial="${esc(n)}" title="Ligar pelo webphone">${esc(n)}</button>` : esc(n));
 const destLabel = (t, v) => (t ? `${Object.fromEntries(DEST_TYPES)[t] || t}${v ? " " + v : ""}` : "—");
 
 // ---------------------------------------------------------------- formulários genéricos
@@ -589,6 +592,53 @@ pages.outbound = crudPage({
   ],
   defaults: { patterns: ["_0XXXXXXXXX.", "_XXXXXXXXXX."] },
 });
+pages.intercoms = async (el) => {
+  const page = crudPage({
+    title: "Interfones e portarias",
+    sub: "Tronco SIP virtual para porteiros IP (ex.: Intelbras XPE): chamam qualquer ramal, fila ou URA da empresa",
+    path: "/intercoms",
+    columns: [
+      { label: "Interfone", render: (r) => `<div class="cell-title">${esc(r.number)}</div><div class="cell-sub">${esc(r.name)}</div>` },
+      { label: "Conexão", render: (r) => (r.auth_mode === "ip" ? `<span class="badge">Por IP · ${esc(r.ip_address)}</span>` : `<span class="badge brand">Registro SIP</span>`) },
+      { label: "Sem número chama", render: (r) => destLabel(r.dest_type, r.dest_value) },
+      { label: "Abertura", render: (r) => (r.door_code ? `<code>${esc(r.door_code)}</code>` : "—") },
+      { label: "Vídeo", render: (r) => yesNo(r.video) },
+      { label: "Ativo", render: (r) => yesNo(r.active) },
+    ],
+    fields: [
+      { name: "number", label: "Número do interfone", required: true, help: "Ramais ligam para este número para atender/ver a câmera" },
+      { name: "name", label: "Nome", required: true, placeholder: "Portão social" },
+      { name: "auth_mode", label: "Conexão", type: "select", options: [["register", "Registro SIP (usuário e senha)"], ["ip", "Por IP fixo (sem registro)"]] },
+      { name: "ip_address", label: "IP do porteiro (modo por IP)", placeholder: "192.168.0.50" },
+      { name: "secret", label: "Senha SIP", help: "Vazio = gerar automaticamente / manter atual" },
+      { name: "dtmf_mode", label: "DTMF (abertura da porta)", type: "select", options: [["rfc4733", "RFC2833 (padrão Intelbras)"], ["info", "SIP INFO"], ["inband", "Inband"], ["auto", "Automático"]] },
+      { name: "door_code", label: "Código de abertura", placeholder: "Ex.: *1", help: "Anotação do código configurado no porteiro; quem atende digita para abrir" },
+      ...destFields("dest", "Se o porteiro chamar sem número"),
+      { name: "video", label: "Vídeo (H.264)", type: "checkbox", default: true },
+      { name: "active", label: "Ativo", type: "checkbox", default: true },
+    ],
+    defaults: { auth_mode: "register", dtmf_mode: "rfc4733", video: true },
+    beforeSave: (d) => { if (!d.secret) delete d.secret; return d; },
+    extraActions: (r) => `<button class="btn small" data-icsip="${r.id}">${ic("key", "sm")}Configurar porteiro</button>`,
+    empty: ["Nenhum interfone", "Cadastre os porteiros IP das portarias para chamarem os ramais."],
+  });
+  const { rows } = await page(el);
+  el.querySelectorAll("[data-icsip]").forEach((b) => (b.onclick = () => guard(async () => {
+    const r = rows.find((x) => x.id === Number(b.dataset.icsip));
+    const s = await api("GET", "/system/status", undefined, { tenant: false });
+    const tenant = state.tenants.find((t) => t.id === r.tenant_id);
+    const user = `${tenant ? tenant.slug : ""}_${r.number}`;
+    openModal(`Porteiro ${r.number} · ${r.name}`, `<p class="muted" style="margin-top:0">No porteiro Intelbras (menu <b>SIP</b> da interface web do equipamento):</p>
+      <dl class="kv">${r.auth_mode === "ip"
+        ? `<dt>Modo</dt><dd>Chamada direta por IP (sem servidor SIP)</dd><dt>IP do PABX</dt><dd>${esc(s.sip_host)}</dd><dt>Porta</dt><dd>${s.sip_port}</dd><dt>IP do porteiro cadastrado</dt><dd>${esc(r.ip_address)}</dd>`
+        : `<dt>Servidor SIP</dt><dd>${esc(s.sip_host)}</dd><dt>Porta</dt><dd>${s.sip_port} (UDP)</dd><dt>Usuário / Ramal</dt><dd>${esc(user)}</dd><dt>Usuário de autenticação</dt><dd>${esc(user)}</dd><dt>Senha</dt><dd>${esc(r.secret)}</dd>`}
+        <dt>Botão de chamada</dt><dd>número do ramal, fila ou URA a chamar (ex.: 1001)</dd>
+        <dt>DTMF</dt><dd>${r.dtmf_mode === "rfc4733" ? "RFC2833" : esc(r.dtmf_mode)}</dd>
+        <dt>Código de abertura</dt><dd>${esc(r.door_code || "o configurado no porteiro")}</dd></dl>
+      <p class="muted" style="margin-bottom:0">Quem atende digita o código de abertura no telefone para liberar a porta. O porteiro só chama números internos (não usa as operadoras).</p>`);
+  })));
+};
+
 pages.queues = crudPage({
   title: "Filas de atendimento", sub: "Distribuição de chamadas entre os agentes",
   path: "/queues",
@@ -692,7 +742,7 @@ pages.calls = async (el) => {
     ${table([
       { label: "Data", render: (r) => fmtDate(r.start) },
       { label: "Tipo", render: (r) => esc(DIRECTION[r.direction] || r.direction) },
-      { label: "Origem", render: (r) => esc(r.src) }, { label: "Destino", render: (r) => esc(r.dst) },
+      { label: "Origem", render: (r) => dialLink(r.src) }, { label: "Destino", render: (r) => dialLink(r.dst) },
       { label: "Status", render: (r) => { const [l, c] = DISPOSITION[r.disposition] || [r.disposition, ""]; return `<span class="badge ${c}">${esc(l)}</span>`; } },
       { label: "Duração", render: (r) => fmtDur(r.duration) }, { label: "Falado", render: (r) => fmtDur(r.billsec) },
       { label: "Gravação", render: (r) => (r.recording && r.billsec ? `<audio controls preload="none" src="/api/calls/${r.id}/recording?token=${encodeURIComponent(state.token)}${tq}"></audio>` : "") },
@@ -969,6 +1019,198 @@ pages.system = async (el) => {
   })));
 };
 
+// ---------------------------------------------------------------- fundo dinâmico (rede de conexões)
+(function backgroundNetwork() {
+  const canvas = $("#bg-net");
+  const ctx = canvas.getContext("2d");
+  const still = matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const mouse = { x: -1e4, y: -1e4 };
+  let w = 0, h = 0, pts = [], colors = ["#00bff2", "#c16ffd"], tick = 0;
+  const readColors = () => {
+    const cs = getComputedStyle(document.documentElement);
+    colors = [cs.getPropertyValue("--accent").trim() || colors[0], cs.getPropertyValue("--brand-3").trim() || colors[1]];
+  };
+  function resize() {
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    w = innerWidth; h = innerHeight;
+    canvas.width = w * dpr; canvas.height = h * dpr;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    const n = Math.round(Math.min(70, (w * h) / 24000));
+    pts = Array.from({ length: n }, (_, i) => ({ x: Math.random() * w, y: Math.random() * h, vx: (Math.random() - .5) * .35, vy: (Math.random() - .5) * .35, c: i % 3 === 0 ? 1 : 0 }));
+    readColors();
+  }
+  function frame() {
+    if (++tick % 90 === 0) readColors(); // acompanha troca de tema/cores da marca
+    ctx.clearRect(0, 0, w, h);
+    ctx.lineWidth = 1;
+    for (let i = 0; i < pts.length; i++) {
+      const p = pts[i];
+      for (let j = i + 1; j < pts.length; j++) {
+        const q = pts[j], d = Math.hypot(p.x - q.x, p.y - q.y);
+        if (d < 140) { ctx.globalAlpha = (1 - d / 140) * .35; ctx.strokeStyle = colors[0]; ctx.beginPath(); ctx.moveTo(p.x, p.y); ctx.lineTo(q.x, q.y); ctx.stroke(); }
+      }
+      const dm = Math.hypot(p.x - mouse.x, p.y - mouse.y);
+      if (dm < 190) { ctx.globalAlpha = (1 - dm / 190) * .6; ctx.strokeStyle = colors[1]; ctx.beginPath(); ctx.moveTo(p.x, p.y); ctx.lineTo(mouse.x, mouse.y); ctx.stroke(); }
+      ctx.globalAlpha = .9; ctx.fillStyle = colors[p.c];
+      ctx.beginPath(); ctx.arc(p.x, p.y, p.c ? 2.2 : 1.6, 0, Math.PI * 2); ctx.fill();
+      if (!still) {
+        p.x += p.vx; p.y += p.vy;
+        if (p.x < 0 || p.x > w) p.vx *= -1;
+        if (p.y < 0 || p.y > h) p.vy *= -1;
+      }
+    }
+    if (!still) requestAnimationFrame(frame); // o navegador pausa sozinho com a aba oculta
+  }
+  addEventListener("resize", resize);
+  addEventListener("pointermove", (e) => { mouse.x = e.clientX; mouse.y = e.clientY; });
+  resize();
+  frame();
+})();
+
+// ---------------------------------------------------------------- tutoriais (primeira visita de cada página)
+const TOURS = {
+  reseller: [
+    [".page-head", "Painel da revenda", "Aqui você acompanha todas as empresas clientes, os ramais vendidos e a receita mensal."],
+    [".stats", "Indicadores da revenda", "Empresas ativas, ramais e receita atualizados a cada acesso."],
+    [".table-wrap, .empty", "Suas empresas", "Clique em “Gerenciar” para entrar em uma empresa e configurar ramais, troncos e discador."],
+    ["#tenant-picker", "Troca rápida de empresa", "Use este seletor para alternar entre as empresas a qualquer momento."],
+    ["#menu", "Menu principal", "Revenda, operação, cobrança e configuração ficam organizados aqui."],
+    ["#tour-btn", "Precisa rever?", "Clique no “?” a qualquer momento para assistir de novo ao tutorial da página."],
+  ],
+  dashboard: [
+    [".stats", "Indicadores do dia", "Chamadas, atendidas, em curso, ramais online, tempo falado e tempo médio — atualizados a cada 10 segundos."],
+    [".bars", "Chamadas por hora", "Passe o mouse sobre as barras para ver o total de cada hora."],
+    [".hbars", "Por tipo e resultado", "Entrada, saída, internas e discador, e quantas foram atendidas, não atendidas ou falharam."],
+    [".ext-grid, .grid-2:last-of-type .card:last-child", "Ramais e troncos", "Verde = livre, amarelo = em uso ou tocando, cinza = offline."],
+    ["#menu", "Navegação", "Acesse chamadas, discador, ramais, filas, URAs e interfones pelo menu."],
+    ["#wp-fab", "Webphone", "Ligue e atenda pelo navegador: ramais, números externos pelos troncos e interfones com abertura de porta."],
+    ["#theme-btn", "Tema", "Alterne entre o modo escuro e o claro."],
+    ["#tour-btn", "Ajuda sempre à mão", "O “?” mostra o tutorial da página em que você estiver."],
+  ],
+  live: [
+    ["[data-c2c]", "Ligar pelo painel", "Click-to-call: o seu ramal toca e, ao atender, o número é discado."],
+    [".page .card", "Chamadas em curso", "Supervisores podem escutar, sussurrar, entrar na ligação ou desligar."],
+    [".ext-grid", "Presença dos ramais", "Veja em tempo real quem está livre, em ligação ou offline."],
+  ],
+  calls: [
+    ["[data-filters]", "Filtros", "Filtre por período, número, tipo (entrada, saída, discador) e resultado."],
+    [".table-wrap, .empty", "Todas as ligações", "Cada chamada fica registrada com duração e gravação para ouvir direto aqui."],
+    ["[data-export]", "Exportar", "Baixe o relatório em CSV para abrir no Excel."],
+  ],
+  campaigns: [
+    ["[data-new]", "Nova campanha de cobrança", "Defina tronco, horário, tentativas e o roteiro da ligação (mensagem + teclas)."],
+    [".table-wrap, .empty", "Campanhas", "Importe inadimplentes do IXC, inicie, pause e acompanhe transferidos, promessas e pagos."],
+  ],
+  ixc: [
+    ["[data-ixc]", "Conexão com o IXC", "Informe a URL, o ID do usuário e o token de API do IXC Provedor."],
+    ["[data-test]", "Teste", "Confirme que o painel consegue acessar o IXC."],
+    ["[data-preview]", "Inadimplentes", "Veja quem seria importado para o discador antes de criar a campanha."],
+  ],
+  extensions: [
+    ["[data-new]", "Novo ramal", "Crie ramais um a um — a senha SIP é gerada automaticamente."],
+    ["[data-bulk]", "Criar em lote", "Crie dezenas de ramais de uma vez (ex.: 1001 a 1050)."],
+    ["[data-prov], .table-wrap, .empty", "Dados do aparelho", "Em “Dados SIP” estão servidor, usuário e senha para o telefone ou softphone."],
+  ],
+  trunks: [
+    ["[data-new]", "Operadoras", "Cadastre a linha SIP da operadora (com registro ou por IP)."],
+    [".table-wrap, .empty", "Troncos", "Use vários troncos e defina a ordem de uso nas rotas de saída."],
+  ],
+  inbound: [["[data-new]", "Números recebidos", "Direcione cada DID para um ramal, fila ou URA, com horário de atendimento."]],
+  outbound: [["[data-new]", "Rotas de saída", "Defina quais números saem por qual operadora, com reserva (failover)."]],
+  queues: [["[data-new]", "Filas", "Distribua as ligações entre os atendentes (rodízio, tocar todos...)."]],
+  ivrs: [["[data-new]", "URAs", "Monte o atendimento automático: “tecle 1 para financeiro, 2 para suporte”."]],
+  audios: [["[data-upload]", "Áudios", "Envie mensagens em WAV ou MP3 — o painel converte para o formato da central."]],
+  intercoms: [
+    ["[data-new]", "Porteiros IP", "Cadastre os porteiros Intelbras: eles chamam qualquer ramal, fila ou URA."],
+    ["[data-icsip], .table-wrap, .empty", "Configurar porteiro", "Mostra servidor, usuário, senha e DTMF para digitar no equipamento."],
+  ],
+  users: [["[data-new]", "Usuários", "Crie acessos de administrador, supervisor ou agente (o agente vê só as próprias ligações)."]],
+  tenants: [
+    ["[data-new]", "Nova empresa", "Defina o plano (ramais, canais, discador), a mensalidade e o administrador do cliente."],
+    [".table-wrap, .empty", "Clientes", "“Gerenciar” entra na empresa; “Editar” ajusta o plano ou suspende o acesso."],
+  ],
+  branding: [
+    ["[data-brand]", "Marca e cores", "Nome, cores e contatos — as cores mudam ao vivo enquanto você edita."],
+    [".preview-logo", "Logos e favicon", "Envie as versões para fundo claro, escuro e o ícone da aba."],
+  ],
+  system: [
+    [".stats", "Saúde da central", "Status da central telefônica, do discador e o endereço SIP."],
+    ["[data-apply]", "Reaplicar", "Regenera e recarrega toda a configuração da central."],
+  ],
+};
+
+const tourKey = (id) => `pabx_tour_${state.user?.id}_${id}`;
+const isVisible = (el) => {
+  if (!el) return false;
+  const r = el.getBoundingClientRect();
+  return r.width > 0 && r.height > 0 && getComputedStyle(el).visibility !== "hidden";
+};
+
+function closeTour(id) {
+  document.querySelectorAll(".tour-spot, .tour-pop, .tour-backdrop").forEach((n) => n.remove());
+  if (id) localStorage.setItem(tourKey(id), "1");
+  state.tour = null;
+}
+
+function offerTour(id, force = false) {
+  const steps = (TOURS[id] || []).filter(([sel]) => isVisible(document.querySelector(sel)));
+  if (!steps.length || (!force && localStorage.getItem(tourKey(id)))) return;
+  if (!force && window.WP && WP.session) return; // não interrompe ligação em andamento
+  closeTour();
+  const label = MENU.find((m) => m.id === id)?.label || "esta página";
+  state.tour = { id, steps, i: -1 };
+  document.body.insertAdjacentHTML("beforeend", `<div class="tour-backdrop"></div><div class="tour-pop center" role="dialog" aria-modal="true" aria-labelledby="tour-title">
+    <h3 id="tour-title" style="justify-content:center">${ic("spark")}Primeira vez em ${esc(label)}?</h3>
+    <p>Faça um tour rápido de ${steps.length} passo(s) e descubra o que dá para fazer aqui.</p>
+    <div class="tour-foot"><button class="btn" data-tour="skip">Pular</button><button class="btn primary" data-tour="next">${ic("play", "sm")}Seguir tutorial</button></div></div>`);
+  bindTourButtons();
+  $(".tour-pop [data-tour=next]").focus();
+}
+
+function bindTourButtons() {
+  document.querySelectorAll("[data-tour]").forEach((b) => (b.onclick = () => {
+    const t = state.tour;
+    if (!t) return;
+    if (b.dataset.tour === "skip" || (b.dataset.tour === "next" && t.i >= t.steps.length - 1)) return closeTour(t.id);
+    showTourStep(t.i + (b.dataset.tour === "next" ? 1 : -1));
+  }));
+}
+
+function showTourStep(i) {
+  const t = state.tour;
+  t.i = i;
+  const [sel, title, text] = t.steps[i];
+  const target = document.querySelector(sel);
+  document.querySelectorAll(".tour-pop, .tour-backdrop").forEach((n) => n.remove());
+  if (!$(".tour-spot")) document.body.insertAdjacentHTML("beforeend", '<div class="tour-spot"></div>');
+  const last = i === t.steps.length - 1;
+  document.body.insertAdjacentHTML("beforeend", `<div class="tour-pop" role="dialog" aria-modal="true" aria-labelledby="tour-title">
+    <h3 id="tour-title">${ic("spark")}${esc(title)}</h3><p>${esc(text)}</p>
+    <div class="tour-foot"><div class="tour-dots">${t.steps.map((_, k) => `<i class="${k === i ? "on" : ""}"></i>`).join("")}</div>
+    <div><button class="btn ghost small" data-tour="skip">Pular</button>${i > 0 ? '<button class="btn small" data-tour="prev">Voltar</button>' : ""}<button class="btn primary small" data-tour="next">${last ? "Concluir" : "Próximo"}</button></div></div></div>`);
+  bindTourButtons();
+  target.scrollIntoView({ block: "center", behavior: "smooth" });
+  setTimeout(placeTour, 320);
+  $(".tour-pop [data-tour=next]").focus({ preventScroll: true });
+}
+
+function placeTour() {
+  const t = state.tour;
+  if (!t || t.i < 0) return;
+  const target = document.querySelector(t.steps[t.i][0]);
+  const spot = $(".tour-spot"), pop = $(".tour-pop");
+  if (!target || !spot || !pop) return;
+  const r = target.getBoundingClientRect(), pad = 6;
+  Object.assign(spot.style, { left: `${r.left - pad}px`, top: `${r.top - pad}px`, width: `${r.width + pad * 2}px`, height: `${r.height + pad * 2}px` });
+  const ph = pop.offsetHeight, pw = pop.offsetWidth;
+  const below = r.bottom + pad + 12 + ph < innerHeight;
+  const top = below ? r.bottom + pad + 12 : Math.max(12, r.top - pad - 12 - ph);
+  const left = Math.min(Math.max(12, r.left), innerWidth - pw - 12);
+  Object.assign(pop.style, { top: `${top}px`, left: `${left}px` });
+}
+addEventListener("resize", placeTour);
+addEventListener("scroll", placeTour, true);
+
 // ---------------------------------------------------------------- navegação
 // ---------------------------------------------------------------- identidade visual (revendedor)
 pages.branding = async (el) => {
@@ -1062,6 +1304,7 @@ const MENU = [
   { id: "outbound", label: "Rotas de saída", icon: "out", role: isAdmin },
   { id: "queues", label: "Filas", icon: "users", role: isAdmin },
   { id: "ivrs", label: "URAs", icon: "tree", role: isAdmin },
+  { id: "intercoms", label: "Interfones", icon: "door", role: isAdmin },
   { id: "audios", label: "Áudios", icon: "music", role: isAdmin },
   { id: "users", label: "Usuários", icon: "user", role: isAdmin },
 ];
@@ -1106,13 +1349,14 @@ function scheduleRefresh(ms) {
   clearTimeout(state.refreshTimer);
   const page = currentPage();
   state.refreshTimer = setTimeout(() => {
-    if (currentPage() === page && $("#modal").classList.contains("hidden") && !document.hidden) render(true);
+    if (currentPage() === page && $("#modal").classList.contains("hidden") && !document.hidden && !state.tour) render(true);
     else scheduleRefresh(ms);
   }, ms);
 }
 
 async function render(silent = false) {
   clearTimeout(state.refreshTimer);
+  if (!silent && state.tour) closeTour(state.tour.id);
   renderMenu();
   setNav(false);
   const id = currentPage();
@@ -1127,7 +1371,11 @@ async function render(silent = false) {
     return;
   }
   if (!silent) el.innerHTML = '<div class="loading"><div class="skeleton" style="height:48px;width:40%"></div><div class="stats"><div class="skeleton"></div><div class="skeleton"></div><div class="skeleton"></div><div class="skeleton"></div></div><div class="skeleton" style="height:260px"></div></div>';
-  try { await pages[id](el); } catch (e) { el.innerHTML = `<div class="card empty">${ic("alert")}<b>Não foi possível carregar</b><span>${esc(e.message)}</span></div>`; }
+  try {
+    await pages[id](el);
+    // superadmin sem empresa no "dashboard" vê o painel da revenda
+    if (!silent) setTimeout(() => offerTour(id === "dashboard" && isSuper() && !state.tenantId ? "reseller" : id), 600);
+  } catch (e) { el.innerHTML = `<div class="card empty">${ic("alert")}<b>Não foi possível carregar</b><span>${esc(e.message)}</span></div>`; }
 }
 
 async function refreshStatus() {
@@ -1149,6 +1397,7 @@ async function boot() {
   $("#avatar").textContent = state.user.name.split(/\s+/).map((p) => p[0]).slice(0, 2).join("").toUpperCase();
   await guard(loadTenants);
   render();
+  if (window.wpStart) wpStart(); // na 1ª carga o webphone.js ainda não carregou; ele mesmo inicia
   refreshStatus();
   clearInterval(state.statusTimer);
   state.statusTimer = setInterval(refreshStatus, 30000);
@@ -1158,12 +1407,24 @@ $("#login-form").onsubmit = login;
 $("#logout").onclick = logout;
 $("#modal-close").onclick = closeModal;
 $("#modal").addEventListener("click", (ev) => { if (ev.target.id === "modal") closeModal(); });
-document.addEventListener("keydown", (ev) => { if (ev.key === "Escape") { closeModal(); setNav(false); } });
+document.addEventListener("keydown", (ev) => {
+  if (state.tour) {
+    if (ev.key === "Escape") closeTour(state.tour.id);
+    else if (ev.key === "ArrowRight" && state.tour.i >= 0) $(".tour-pop [data-tour=next]").click();
+    else if (ev.key === "ArrowLeft" && state.tour.i > 0) showTourStep(state.tour.i - 1);
+    return;
+  }
+  if (ev.key === "Escape") { closeModal(); setNav(false); }
+});
+$("#tour-btn").onclick = () => {
+  const id = currentPage();
+  offerTour(id === "dashboard" && isSuper() && !state.tenantId ? "reseller" : id, true);
+};
 $("#menu-btn").onclick = () => setNav(!document.body.classList.contains("nav-open"));
 $("#backdrop").onclick = () => setNav(false);
 $("#theme-btn").onclick = () => setTheme(document.documentElement.getAttribute("data-theme") === "dark" ? "light" : "dark");
 window.addEventListener("hashchange", () => render());
-setTheme(document.documentElement.getAttribute("data-theme") || "light");
+setTheme(document.documentElement.getAttribute("data-theme") || "dark");
 applyBranding(state.branding);
 loadBranding();
 boot();

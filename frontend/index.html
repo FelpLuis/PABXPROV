@@ -10,7 +10,7 @@
   <script>
     // aplica o tema antes de desenhar a página (evita piscar)
     (function () {
-      var t = localStorage.getItem("pabx_theme") || (matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light");
+      var t = localStorage.getItem("pabx_theme") || "dark";
       document.documentElement.setAttribute("data-theme", t);
       try {
         var b = JSON.parse(localStorage.getItem("pabx_branding") || "null");
@@ -24,6 +24,8 @@
   <link rel="stylesheet" href="/static/styles.css">
 </head>
 <body>
+  <!-- fundo dinâmico: auroras, grade e rede de conexões (canvas) -->
+  <div class="bg-fx" aria-hidden="true"><span class="aurora a1"></span><span class="aurora a2"></span><span class="aurora a3"></span><div class="grid-fx"></div><canvas id="bg-net"></canvas></div>
   <div id="login-view" class="login hidden">
     <section class="login-hero">
       <div class="brand-slot" data-variant="dark"></div>
@@ -69,6 +71,7 @@
         <div class="topbar-spacer"></div>
         <div class="topbar-right">
           <span id="ast-status" class="badge" title="Status da central"><span class="dot"></span><span class="label">Central</span></span>
+          <button class="btn ghost icon-only" id="tour-btn" aria-label="Ver o tutorial desta página" title="Tutorial desta página"><svg class="icon"><use href="#i-help"/></svg></button>
           <button class="btn ghost icon-only" id="theme-btn" aria-label="Alternar tema claro/escuro"><svg class="icon"><use href="#i-moon"/></svg></button>
           <div class="user-chip"><span class="avatar" id="avatar"></span><span class="who"><b id="user-name"></b><span id="user-role"></span></span></div>
           <button id="logout" class="btn ghost icon-only" aria-label="Sair" title="Sair"><svg class="icon"><use href="#i-logout"/></svg></button>
@@ -106,6 +109,8 @@
       <symbol id="i-out" viewBox="0 0 24 24"><path d="M7 17 17 7M9 7h8v8"/></symbol>
       <symbol id="i-users" viewBox="0 0 24 24"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.9M16 3.1a4 4 0 0 1 0 7.8"/></symbol>
       <symbol id="i-tree" viewBox="0 0 24 24"><rect x="9" y="2" width="6" height="5" rx="1"/><rect x="2" y="17" width="6" height="5" rx="1"/><rect x="16" y="17" width="6" height="5" rx="1"/><path d="M12 7v5M5 17v-3h14v3"/></symbol>
+      <symbol id="i-help" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M9.5 9a2.5 2.5 0 1 1 3.5 2.3c-.6.3-1 .9-1 1.6v.6M12 17h.01"/></symbol>
+      <symbol id="i-spark" viewBox="0 0 24 24"><path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8zM19 15l.9 2.1L22 18l-2.1.9L19 21l-.9-2.1L16 18l2.1-.9z"/></symbol>
       <symbol id="i-door" viewBox="0 0 24 24"><path d="M5 21V4a1 1 0 0 1 1-1h12a1 1 0 0 1 1 1v17M3 21h18M15 12h.01"/></symbol>
       <symbol id="i-music" viewBox="0 0 24 24"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></symbol>
       <symbol id="i-user" viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/></symbol>

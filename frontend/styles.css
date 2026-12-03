@@ -367,3 +367,101 @@ audio { height: 34px; max-width: 260px; }
 .topbar::after { content: ""; position: absolute; left: 0; right: 0; bottom: -1px; height: 2px; background: var(--brand-grad); opacity: .85; }
 .stat { transition: box-shadow .2s, transform .2s; }
 .stat:hover { box-shadow: var(--shadow); transform: translateY(-1px); }
+
+/* =============================================================================
+   Camada futurista: fundo dinâmico, vidro fosco, brilho neon
+   ============================================================================= */
+:root { --glass-card: color-mix(in oklab, var(--surface) 88%, transparent); --glass: color-mix(in oklab, var(--surface) 78%, transparent); --glass-border: color-mix(in oklab, var(--border) 80%, transparent); --fx-opacity: .45; }
+:root[data-theme="dark"] {
+  --bg: #050816;
+  --surface: #0d1330;
+  --surface-2: #121a3d;
+  --border: #222c57;
+  --border-strong: #2f3b70;
+  --glass: color-mix(in oklab, var(--surface) 62%, transparent);
+  --glass-card: color-mix(in oklab, var(--surface) 80%, transparent);
+  --glass-border: rgba(140, 160, 255, .14);
+  --grid: #1e2850;
+  --fx-opacity: 1;
+}
+body { background: var(--bg); }
+#login-view, #app-view, .modal, .toast { position: relative; z-index: 1; }
+.modal, .toast { position: fixed; }
+
+.bg-fx { position: fixed; inset: 0; z-index: 0; overflow: hidden; pointer-events: none; }
+.aurora { position: absolute; width: 60vmax; height: 60vmax; border-radius: 50%; opacity: calc(.55 * var(--fx-opacity)); will-change: transform; }
+.aurora.a1 { background: radial-gradient(circle, color-mix(in oklab, var(--brand) 85%, transparent) 0%, transparent 62%); top: -22vmax; left: -12vmax; animation: drift1 26s ease-in-out infinite alternate; }
+.aurora.a2 { background: radial-gradient(circle, color-mix(in oklab, var(--accent) 70%, transparent) 0%, transparent 60%); bottom: -26vmax; right: -14vmax; animation: drift2 32s ease-in-out infinite alternate; }
+.aurora.a3 { background: radial-gradient(circle, color-mix(in oklab, var(--brand-3) 65%, transparent) 0%, transparent 60%); top: 30%; left: 40%; width: 42vmax; height: 42vmax; animation: drift3 38s ease-in-out infinite alternate; }
+@keyframes drift1 { to { transform: translate(18vw, 14vh) scale(1.15); } }
+@keyframes drift2 { to { transform: translate(-16vw, -12vh) scale(1.2); } }
+@keyframes drift3 { to { transform: translate(-22vw, 10vh) scale(.85); } }
+.grid-fx { position: absolute; inset: -60px; opacity: calc(.5 * var(--fx-opacity));
+  background-image: linear-gradient(color-mix(in oklab, var(--accent) 22%, transparent) 1px, transparent 1px),
+                    linear-gradient(90deg, color-mix(in oklab, var(--accent) 22%, transparent) 1px, transparent 1px);
+  background-size: 56px 56px; animation: gridpan 20s linear infinite;
+  -webkit-mask-image: radial-gradient(ellipse at 50% 40%, #000 10%, transparent 70%); mask-image: radial-gradient(ellipse at 50% 40%, #000 10%, transparent 70%); }
+@keyframes gridpan { to { transform: translate(56px, 56px); } }
+#bg-net { position: absolute; inset: 0; width: 100%; height: 100%; opacity: var(--fx-opacity); }
+
+/* vidro fosco */
+/* desfoque só nas peças únicas; nos cartões ele recalcula a cada quadro da animação e pesa (25 vs 55 fps) */
+.card, .table-wrap, .user-chip { background: var(--glass-card); border-color: var(--glass-border); }
+.topbar, .modal-head, .modal-box, .toast {
+  background: var(--glass); border-color: var(--glass-border);
+  -webkit-backdrop-filter: blur(16px) saturate(1.4); backdrop-filter: blur(16px) saturate(1.4); }
+.modal-box { background: color-mix(in oklab, var(--surface) 90%, transparent); }
+thead th { background: color-mix(in oklab, var(--surface-2) 70%, transparent); }
+.sidebar { background: linear-gradient(180deg, color-mix(in oklab, var(--sidebar-bg) 92%, transparent), color-mix(in oklab, #01017a 94%, transparent)); border-right: 1px solid var(--glass-border); }
+input, select, textarea { background: color-mix(in oklab, var(--surface) 70%, transparent); }
+:root[data-theme="dark"] .status-row, :root[data-theme="dark"] .ext, :root[data-theme="dark"] fieldset { background: color-mix(in oklab, var(--surface-2) 60%, transparent); }
+
+/* brilho neon */
+:root[data-theme="dark"] .card { box-shadow: 0 0 0 1px rgba(120, 140, 255, .04), 0 20px 40px -24px rgba(0, 0, 0, .8); }
+.stat { position: relative; overflow: hidden; }
+.stat::after { content: ""; position: absolute; inset: 0; border-radius: inherit; padding: 1px; background: var(--brand-grad); opacity: 0; transition: opacity .25s;
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0); -webkit-mask-composite: xor; mask-composite: exclude; pointer-events: none; }
+.stat:hover::after { opacity: 1; }
+:root[data-theme="dark"] .stat .value { background: linear-gradient(90deg, #fff, color-mix(in oklab, var(--accent) 55%, white)); -webkit-background-clip: text; background-clip: text; color: transparent; }
+:root[data-theme="dark"] .stat .chip { box-shadow: 0 0 18px -4px color-mix(in oklab, var(--brand-ink) 60%, transparent); }
+:root[data-theme="dark"] .btn.primary { box-shadow: 0 0 22px -6px color-mix(in oklab, var(--brand) 90%, var(--brand-3)); }
+:root[data-theme="dark"] .bars .col span { box-shadow: 0 0 12px -2px var(--series-1); }
+#ast-status.ok .dot { animation: pulse 2s ease-in-out infinite; }
+@keyframes pulse { 50% { box-shadow: 0 0 0 5px color-mix(in oklab, var(--good) 25%, transparent); } }
+
+/* entrada animada do conteúdo */
+.page > * { animation: rise .45s cubic-bezier(.2, .7, .2, 1) both; }
+.page > *:nth-child(2) { animation-delay: .05s; } .page > *:nth-child(3) { animation-delay: .1s; } .page > *:nth-child(4) { animation-delay: .15s; }
+.stats > .stat { animation: rise .5s cubic-bezier(.2, .7, .2, 1) both; }
+.stats > .stat:nth-child(2) { animation-delay: .05s; } .stats > .stat:nth-child(3) { animation-delay: .1s; } .stats > .stat:nth-child(4) { animation-delay: .15s; }
+.stats > .stat:nth-child(5) { animation-delay: .2s; } .stats > .stat:nth-child(6) { animation-delay: .25s; }
+@keyframes rise { from { opacity: 0; transform: translateY(12px); } }
+
+/* login: painel de vidro sobre o fundo animado */
+.login-hero { background: linear-gradient(150deg, color-mix(in oklab, var(--brand) 55%, transparent), color-mix(in oklab, var(--sidebar-bg) 40%, transparent)); }
+.login-hero::after { animation: spin 40s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }
+.login-panel { background: transparent; }
+.login-card { background: var(--glass); border: 1px solid var(--glass-border); border-radius: 20px; padding: 32px 28px;
+  -webkit-backdrop-filter: blur(20px) saturate(1.4); backdrop-filter: blur(20px) saturate(1.4); box-shadow: 0 30px 60px -30px rgba(0, 0, 0, .6); }
+
+/* =============================================================================
+   Tutorial guiado
+   ============================================================================= */
+.tour-spot { position: fixed; z-index: 90; border-radius: 12px; pointer-events: none; transition: all .3s cubic-bezier(.2, .7, .2, 1);
+  box-shadow: 0 0 0 4px color-mix(in oklab, var(--accent) 80%, transparent), 0 0 30px 6px color-mix(in oklab, var(--accent) 45%, transparent), 0 0 0 9999px rgba(3, 6, 20, .62); }
+.tour-pop { position: fixed; z-index: 91; width: min(360px, calc(100vw - 24px)); padding: 18px 18px 14px; border-radius: 16px; color: var(--text);
+  background: color-mix(in oklab, var(--surface) 92%, transparent); border: 1px solid var(--glass-border); box-shadow: var(--shadow-lg);
+  -webkit-backdrop-filter: blur(18px); backdrop-filter: blur(18px); animation: pop .2s ease; }
+.tour-pop::before { content: ""; position: absolute; left: 0; right: 0; top: 0; height: 3px; border-radius: 16px 16px 0 0; background: var(--brand-grad); }
+.tour-pop h3 { display: flex; gap: 8px; align-items: center; font-size: 16px; margin-bottom: 6px; }
+.tour-pop h3 .icon { color: var(--accent); }
+.tour-pop p { margin: 0 0 14px; color: var(--text-2); }
+.tour-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.tour-dots { display: flex; gap: 5px; }
+.tour-dots i { width: 7px; height: 7px; border-radius: 50%; background: var(--border-strong); }
+.tour-dots i.on { background: var(--accent); box-shadow: 0 0 8px var(--accent); }
+.tour-pop.center { left: 50% !important; top: 50% !important; transform: translate(-50%, -50%); width: min(420px, calc(100vw - 24px)); text-align: center; }
+.tour-pop.center .tour-foot { justify-content: center; }
+.tour-backdrop { position: fixed; inset: 0; z-index: 89; background: rgba(3, 6, 20, .55); -webkit-backdrop-filter: blur(2px); backdrop-filter: blur(2px); }
+@media (prefers-reduced-motion: reduce) { .aurora, .grid-fx, .page > *, .stat, .tour-spot { animation: none !important; } }

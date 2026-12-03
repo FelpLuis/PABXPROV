@@ -125,6 +125,7 @@ async function login(ev) {
 function logout() {
   localStorage.removeItem("pabx_token");
   localStorage.removeItem("pabx_user");
+  if (window.wpStop) wpStop();
   state.token = null; state.user = null;
   closeTour();
   $("#app-view").classList.add("hidden");
@@ -145,6 +146,7 @@ const CONTACT_STATUS = {
   optout: "Não ligar", callback: "Retornar", completed: "Concluído", paid: "Pago (IXC)", paid_claimed: "Diz que pagou",
   no_answer: "Não atendeu", busy: "Ocupado", failed: "Falha", congestion: "Congestionado", no_input: "Sem resposta", machine: "Caixa postal",
 };
+const dialLink = (n) => (/^[0-9*#+]{2,20}$/.test(n || "") ? `<button class="link-btn" data-wpdial="${esc(n)}" title="Ligar pelo webphone">${esc(n)}</button>` : esc(n));
 const destLabel = (t, v) => (t ? `${Object.fromEntries(DEST_TYPES)[t] || t}${v ? " " + v : ""}` : "—");
 
 // ---------------------------------------------------------------- formulários genéricos
@@ -740,7 +742,7 @@ pages.calls = async (el) => {
     ${table([
       { label: "Data", render: (r) => fmtDate(r.start) },
       { label: "Tipo", render: (r) => esc(DIRECTION[r.direction] || r.direction) },
-      { label: "Origem", render: (r) => esc(r.src) }, { label: "Destino", render: (r) => esc(r.dst) },
+      { label: "Origem", render: (r) => dialLink(r.src) }, { label: "Destino", render: (r) => dialLink(r.dst) },
       { label: "Status", render: (r) => { const [l, c] = DISPOSITION[r.disposition] || [r.disposition, ""]; return `<span class="badge ${c}">${esc(l)}</span>`; } },
       { label: "Duração", render: (r) => fmtDur(r.duration) }, { label: "Falado", render: (r) => fmtDur(r.billsec) },
       { label: "Gravação", render: (r) => (r.recording && r.billsec ? `<audio controls preload="none" src="/api/calls/${r.id}/recording?token=${encodeURIComponent(state.token)}${tq}"></audio>` : "") },
@@ -1081,6 +1083,7 @@ const TOURS = {
     [".hbars", "Por tipo e resultado", "Entrada, saída, internas e discador, e quantas foram atendidas, não atendidas ou falharam."],
     [".ext-grid, .grid-2:last-of-type .card:last-child", "Ramais e troncos", "Verde = livre, amarelo = em uso ou tocando, cinza = offline."],
     ["#menu", "Navegação", "Acesse chamadas, discador, ramais, filas, URAs e interfones pelo menu."],
+    ["#wp-fab", "Webphone", "Ligue e atenda pelo navegador: ramais, números externos pelos troncos e interfones com abertura de porta."],
     ["#theme-btn", "Tema", "Alterne entre o modo escuro e o claro."],
     ["#tour-btn", "Ajuda sempre à mão", "O “?” mostra o tutorial da página em que você estiver."],
   ],
@@ -1152,6 +1155,7 @@ function closeTour(id) {
 function offerTour(id, force = false) {
   const steps = (TOURS[id] || []).filter(([sel]) => isVisible(document.querySelector(sel)));
   if (!steps.length || (!force && localStorage.getItem(tourKey(id)))) return;
+  if (!force && window.WP && WP.session) return; // não interrompe ligação em andamento
   closeTour();
   const label = MENU.find((m) => m.id === id)?.label || "esta página";
   state.tour = { id, steps, i: -1 };
@@ -1393,6 +1397,7 @@ async function boot() {
   $("#avatar").textContent = state.user.name.split(/\s+/).map((p) => p[0]).slice(0, 2).join("").toUpperCase();
   await guard(loadTenants);
   render();
+  if (window.wpStart) wpStart(); // na 1ª carga o webphone.js ainda não carregou; ele mesmo inicia
   refreshStatus();
   clearInterval(state.statusTimer);
   state.statusTimer = setInterval(refreshStatus, 30000);

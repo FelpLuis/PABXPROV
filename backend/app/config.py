@@ -23,6 +23,8 @@ class Settings(BaseSettings):
     ami_port: int = 5038
     ami_user: str = "pabxapi"
     ami_secret: str = "troque-ami"
+    # WebSocket SIP do Asterisk (só local; o navegador chega por /api/webphone/ws no próprio painel)
+    asterisk_ws_url: str = "ws://127.0.0.1:8088/ws"
 
     # Diretórios compartilhados com o Asterisk
     asterisk_conf_dir: str = "/etc/asterisk/pabx"

@@ -34,6 +34,10 @@ direto do **IXC Provedor**.
   (registro com usuário/senha ou por IP fixo), chama **qualquer número interno** da empresa (ramal, fila, URA), aceita
   vídeo H.264 e repassa o DTMF de abertura da porta. Nunca disca para fora pelas operadoras. Os ramais também podem
   ligar para o porteiro.
+- **Webphone no navegador** (botão flutuante em todas as telas): liga para ramais, números externos pelos troncos e
+  interfones; recebe chamadas junto com o telefone de mesa (inclusive das filas); teclado DTMF, mudo, espera, vídeo do
+  porteiro e botão **Abrir porta**. Usa o ramal vinculado ao usuário (Usuários › Editar › Ramal) e conecta pela mesma
+  porta HTTPS do painel; nada novo para liberar no firewall. Números do registro de chamadas viram clique-para-ligar.
 - Filas de atendimento (rodízio, tocar todos, menos recente...), URAs com menu de teclas, upload de áudios
   (convertidos automaticamente para o formato do Asterisk).
 - **Todas as ligações registradas** (CDR): entrada, saída, interna e discador, com filtros, exportação CSV e

@@ -465,3 +465,48 @@ input, select, textarea { background: color-mix(in oklab, var(--surface) 70%, tr
 .tour-pop.center .tour-foot { justify-content: center; }
 .tour-backdrop { position: fixed; inset: 0; z-index: 89; background: rgba(3, 6, 20, .55); -webkit-backdrop-filter: blur(2px); backdrop-filter: blur(2px); }
 @media (prefers-reduced-motion: reduce) { .aurora, .grid-fx, .page > *, .stat, .tour-spot { animation: none !important; } }
+
+/* =============================================================================
+   Webphone
+   ============================================================================= */
+.link-btn { background: none; border: 0; padding: 0; font: inherit; color: var(--brand-ink); cursor: pointer; text-decoration: underline dotted; }
+.wp-fab { position: fixed; right: 22px; bottom: 22px; z-index: 95; /* acima do tutorial (89-91): o telefone nunca fica bloqueado */ width: 58px; height: 58px; border-radius: 50%; border: 0; cursor: pointer; color: #fff;
+  background: linear-gradient(135deg, var(--brand), var(--brand-3)); box-shadow: 0 10px 30px -8px var(--brand), 0 0 0 1px rgba(255,255,255,.15) inset; display: grid; place-items: center; transition: transform .15s; }
+.wp-fab:hover { transform: scale(1.06); }
+.wp-fab::after { content: ""; position: absolute; top: 6px; right: 6px; width: 12px; height: 12px; border-radius: 50%; background: var(--muted); border: 2px solid var(--bg); }
+.wp-fab.online::after { background: var(--good); box-shadow: 0 0 10px var(--good); }
+.wp { position: fixed; right: 22px; bottom: 92px; z-index: 96; width: 330px; max-height: calc(100vh - 120px); overflow: auto; padding: 14px; border-radius: 20px;
+  background: color-mix(in oklab, var(--surface) 90%, transparent); border: 1px solid var(--glass-border); box-shadow: var(--shadow-lg);
+  -webkit-backdrop-filter: blur(18px); backdrop-filter: blur(18px); animation: pop .18s ease; }
+.wp::before { content: ""; position: absolute; left: 0; right: 0; top: 0; height: 3px; border-radius: 20px 20px 0 0; background: var(--brand-grad); }
+.wp-head { display: flex; align-items: center; gap: 8px; margin-bottom: 10px; }
+.wp-head > div { flex: 1; display: flex; flex-direction: column; min-width: 0; }
+.wp-me { font-size: 12px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.wp-video { width: 100%; aspect-ratio: 16 / 10; border-radius: 12px; background: #000; object-fit: cover; margin-bottom: 10px; box-shadow: 0 0 0 1px var(--glass-border); }
+.wp-call-info { text-align: center; min-height: 8px; }
+.wp-peer b { display: block; font-size: 18px; }
+.wp-peer span { font-size: 13px; color: var(--muted); }
+.wp-state { font-size: 13px; color: var(--muted); margin: 2px 0 8px; }
+.wp-state.live { color: var(--good); }
+.wp-dial { display: flex; gap: 8px; margin-bottom: 10px; }
+.wp-dial input { font-size: 17px; letter-spacing: .04em; }
+.wp-dial .btn { width: 46px; flex-shrink: 0; }
+.wp-keys { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-bottom: 10px; }
+.wp-key { height: 46px; border-radius: 14px; border: 1px solid var(--glass-border); background: color-mix(in oklab, var(--surface-2) 70%, transparent); color: var(--text);
+  font: 600 19px var(--font); cursor: pointer; transition: background .12s, box-shadow .12s; }
+.wp-key:hover { background: var(--brand-soft); box-shadow: 0 0 14px -4px var(--accent); }
+.wp-key:active { transform: scale(.96); }
+.wp-actions { display: flex; flex-wrap: wrap; gap: 6px; justify-content: center; }
+.wp-btn { flex: 1 1 calc(33% - 6px); display: flex; flex-direction: column; align-items: center; gap: 3px; padding: 8px 4px; border-radius: 12px; cursor: pointer;
+  border: 1px solid var(--glass-border); background: color-mix(in oklab, var(--surface-2) 70%, transparent); color: var(--text); font: 500 11.5px var(--font); }
+.wp-btn.on { background: var(--warn-bg); color: var(--warn); }
+.wp-btn.answer { background: var(--good); color: #fff; border-color: transparent; flex-basis: 100%; flex-direction: row; justify-content: center; font-size: 14px; padding: 11px; animation: pulse 1.2s infinite; }
+.wp-btn.door { background: linear-gradient(135deg, var(--accent), var(--brand)); color: #fff; border-color: transparent; flex-basis: 100%; flex-direction: row; justify-content: center; font-size: 14px; padding: 11px; }
+.wp-btn.hangup { background: var(--crit); color: #fff; border-color: transparent; }
+.wp:not(.in-call) #wp-mute, .wp:not(.in-call) #wp-hold, .wp:not(.in-call) #wp-hangup { display: none; }
+.wp-intercoms { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
+.wp-intercoms:empty { display: none; }
+@media (max-width: 720px) {
+  .wp { left: 8px; right: 8px; bottom: 84px; width: auto; }
+  .wp-fab { right: 14px; bottom: 14px; }
+}

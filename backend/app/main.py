@@ -1,6 +1,5 @@
 """PABX Cloud - API + painel web."""
 import asyncio
-import ipaddress
 import logging
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -16,8 +15,8 @@ from .config import get_settings
 from .db import Base, SessionLocal, engine
 from .dialer.engine import DialerEngine, set_engine
 from .models import User
-from .routers import admin, branding, calls, dialer, system, telephony
-from .security import hash_password
+from .routers import admin, branding, calls, dialer, system, telephony, webphone
+from .security import hash_password, ip_allowed
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
 log = logging.getLogger("pabx")
@@ -80,29 +79,13 @@ async def _initial_apply(ami: AMIClient) -> None:
 
 app = FastAPI(title="PABX Cloud", version="1.0.0", lifespan=lifespan, docs_url="/api/docs", openapi_url="/api/openapi.json")
 
-def _allowed_networks() -> list:
-    nets = []
-    for item in get_settings().panel_allowed_ips.split(","):
-        item = item.strip()
-        if item:
-            nets.append(ipaddress.ip_network(item, strict=False))
-    return nets
-
-
-ALLOWED_NETWORKS = _allowed_networks()
-
-
 @app.middleware("http")
 async def restrict_by_ip(request: Request, call_next):
     """Bloqueia o painel/API para IPs fora de PABX_PANEL_ALLOWED_IPS (quando configurado)."""
-    if ALLOWED_NETWORKS:
-        try:
-            ip = ipaddress.ip_address(request.client.host if request.client else "")
-        except ValueError:
-            ip = None
-        if ip is None or not (ip.is_loopback or any(ip in net for net in ALLOWED_NETWORKS)):
-            log.warning("Acesso ao painel bloqueado para %s", ip)
-            return PlainTextResponse("Acesso não autorizado a partir deste endereço IP.", status_code=403)
+    host = request.client.host if request.client else None
+    if not ip_allowed(host):
+        log.warning("Acesso ao painel bloqueado para %s", host)
+        return PlainTextResponse("Acesso não autorizado a partir deste endereço IP.", status_code=403)
     return await call_next(request)
 
 
@@ -116,6 +99,7 @@ for r in (
     telephony.queues_router,
     telephony.ivrs_router,
     telephony.intercoms_router,
+    webphone.router,
     calls.router,
     dialer.router,
     system.router,

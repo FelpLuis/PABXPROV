@@ -78,50 +78,55 @@ class GeneratedConfig:
 # PJSIP
 # ---------------------------------------------------------------------------
 def _pjsip_extension(ext: Extension, tenant: Tenant) -> str:
-    ep = f"{tenant.slug}_{safe(ext.number)}"
+    """Cada ramal tem dois endpoints com a mesma senha: aparelho/softphone ({ep}) e webphone WebRTC ({ep}w)."""
+    base = f"{tenant.slug}_{safe(ext.number)}"
     name = safe_text(ext.name) or ext.number
     record = "1" if (tenant.record_calls and ext.record_calls) else "0"
-    lines = [
-        f"; Ramal {ext.number} - {name} ({tenant.name})",
-        f"[{ep}]",
-        "type=endpoint",
-        f"context=from-ext-{tenant.slug}",
-        "disallow=all",
-        "allow=alaw,ulaw,g722" + (",opus" if ext.webrtc else ""),
-        f"auth={ep}",
-        f"aors={ep}",
-        f'callerid="{name}" <{safe(ext.number)}>',
-        f"accountcode={tenant.slug}",
-        "direct_media=no",
-        "rtp_symmetric=yes",
-        "force_rport=yes",
-        "rewrite_contact=yes",
-        "device_state_busy_at=1",
-        f"set_var=PABX_TENANT={tenant.slug}",
-        f"set_var=PABX_EXT={safe(ext.number)}",
-        f"set_var=PABX_RECORD={record}",
-        f"set_var=PABX_ALLOW_EXTERNAL={'1' if ext.allow_external else '0'}",
-    ]
-    if ext.callerid_external:
-        lines.append(f"set_var=PABX_EXT_CID={safe(ext.callerid_external)}")
-    if ext.webrtc:
-        lines += ["webrtc=yes", "dtls_auto_generate_cert=yes"]
-    lines += [
-        "",
-        f"[{ep}]",
-        "type=auth",
-        "auth_type=userpass",
-        f"username={ep}",
-        f"password={safe(ext.secret)}",
-        "",
-        f"[{ep}]",
-        "type=aor",
-        f"max_contacts={max(1, ext.max_contacts)}",
-        "remove_existing=yes",
-        "qualify_frequency=60",
-        "",
-    ]
-    return "\n".join(lines)
+    out = []
+    for ep, web in ((base, False), (base + "w", True)):
+        lines = [
+            f"; Ramal {ext.number} - {name} ({tenant.name}){' - webphone' if web else ''}",
+            f"[{ep}]",
+            "type=endpoint",
+            f"context=from-ext-{tenant.slug}",
+            "disallow=all",
+            "allow=opus,ulaw,alaw,vp8,h264" if web else "allow=alaw,ulaw,g722,h264",
+            f"auth={ep}",
+            f"aors={ep}",
+            f'callerid="{name}" <{safe(ext.number)}>',
+            f"accountcode={tenant.slug}",
+            "direct_media=no",
+            "rtp_symmetric=yes",
+            "force_rport=yes",
+            "rewrite_contact=yes",
+            "device_state_busy_at=1",
+            f"set_var=PABX_TENANT={tenant.slug}",
+            f"set_var=PABX_EXT={safe(ext.number)}",
+            f"set_var=PABX_RECORD={record}",
+            f"set_var=PABX_ALLOW_EXTERNAL={'1' if ext.allow_external else '0'}",
+        ]
+        if ext.callerid_external:
+            lines.append(f"set_var=PABX_EXT_CID={safe(ext.callerid_external)}")
+        if web:
+            # aba fechada no meio da ligação não manda BYE: encerra após 30 s sem áudio (10 min em espera)
+            lines += ["webrtc=yes", "dtls_auto_generate_cert=yes", "max_video_streams=1", "rtp_timeout=30", "rtp_timeout_hold=600"]
+        lines += [
+            "",
+            f"[{ep}]",
+            "type=auth",
+            "auth_type=userpass",
+            f"username={ep}",
+            f"password={safe(ext.secret)}",
+            "",
+            f"[{ep}]",
+            "type=aor",
+            f"max_contacts={3 if web else max(1, ext.max_contacts)}",
+            "remove_existing=yes",
+            "qualify_frequency=60",
+            "",
+        ]
+        out.append("\n".join(lines))
+    return "\n".join(out)
 
 
 def _pjsip_intercom(ic: Intercom, tenant: Tenant) -> str:
@@ -267,6 +272,7 @@ def _tenant_dialplan(
     ]
 
     trunk_by_id = {t.id: t for t in trunks}
+    ring = [f"[ring-{slug}]"]  # usado pelas filas: aparelho e webphone do ramal ao mesmo tempo
 
     # ramais podem chamar o porteiro (atender / ver a câmera)
     for ic in intercoms:
@@ -279,11 +285,12 @@ def _tenant_dialplan(
         out += [
             f"exten => {num},1,NoOp(Ramal {num})",
             f" same => n,Gosub(sub-record-if,s,1({slug},{1 if (tenant.record_calls and ext.record_calls) else 0}))",
-            f" same => n,Gosub(sub-ext,s,1({ep},{ext.ring_timeout}))",
+            f" same => n,Gosub(sub-ext,s,1({ep},{ext.ring_timeout},{ep}w))",
             ' same => n,GotoIf($["${GOSUB_RETVAL}"="ANSWER"]?end)',
             f" same => n,{dest_app(slug, ext.noanswer_dest_type, ext.noanswer_dest_value) if ext.noanswer_dest_type else 'Hangup()'}",
             " same => n(end),Hangup()",
         ]
+        ring += [f"exten => {num},hint,PJSIP/{ep}&PJSIP/{ep}w", f"exten => {num},1,Gosub(sub-ext,s,1({ep},600,{ep}w))", " same => n,Hangup()"]
 
     for q in queues:
         num = safe(q.number)
@@ -324,6 +331,7 @@ def _tenant_dialplan(
             out += [" same => n,Playback(all-circuits-busy-now)", " same => n(done),Hangup()"]
 
     out += ["exten => i,1,Playback(pbx-invalid)", " same => n,Hangup()", ""]
+    out += ring + [""]
 
     # URAs
     for ivr in ivrs:
@@ -435,8 +443,9 @@ def _queues_conf(tenant: Tenant, queues: list[Queue], ext_by_id: dict[int, Exten
         for ext_id in q.member_extension_ids or []:
             ext = ext_by_id.get(ext_id)
             if ext and ext.active:
-                iface = f"PJSIP/{tenant.slug}_{safe(ext.number)}"
-                out.append(f"member => {iface},0,{safe(ext.number)} {safe_text(ext.name)},{iface}")
+                num = safe(ext.number)
+                # canal local toca aparelho + webphone; o estado (livre/ocupado) vem do hint que soma os dois
+                out.append(f"member => Local/{num}@ring-{tenant.slug}/n,0,{num} {safe_text(ext.name)},hint:{num}@ring-{tenant.slug}")
         out.append("")
     return "\n".join(out)
 

@@ -78,6 +78,28 @@
         </div>
       </header>
       <section id="page" class="page"></section>
+      <!-- Webphone -->
+      <button id="wp-fab" class="wp-fab hidden" aria-label="Abrir webphone" title="Webphone"><svg class="icon lg"><use href="#i-phone"/></svg></button>
+      <div id="wp" class="wp hidden" role="dialog" aria-label="Webphone">
+        <div class="wp-head">
+          <div><b>Webphone</b><span id="wp-me" class="wp-me"></span></div>
+          <span id="wp-status" class="badge">Desconectado</span>
+          <button class="btn ghost icon-only" id="wp-close" aria-label="Fechar webphone"><svg class="icon sm"><use href="#i-x"/></svg></button>
+        </div>
+        <video id="wp-video" class="wp-video hidden" autoplay playsinline muted></video>
+        <audio id="wp-audio" autoplay></audio>
+        <div class="wp-call-info"><div id="wp-peer" class="wp-peer"></div><div id="wp-state" class="wp-state"></div></div>
+        <div class="wp-dial"><input id="wp-number" inputmode="tel" placeholder="Número, ramal ou interfone" aria-label="Número"><button class="btn primary icon-only" id="wp-call" aria-label="Ligar"><svg class="icon"><use href="#i-phone"/></svg></button></div>
+        <div id="wp-keys" class="wp-keys"></div>
+        <div class="wp-actions">
+          <button class="wp-btn answer hidden" id="wp-answer"><svg class="icon"><use href="#i-phone"/></svg>Atender</button>
+          <button class="wp-btn door hidden" id="wp-door"><svg class="icon"><use href="#i-door"/></svg>Abrir porta</button>
+          <button class="wp-btn" id="wp-mute"><svg class="icon"><use href="#i-mic"/></svg>Mudo</button>
+          <button class="wp-btn" id="wp-hold"><svg class="icon"><use href="#i-pause"/></svg>Espera</button>
+          <button class="wp-btn hangup" id="wp-hangup"><svg class="icon"><use href="#i-hangup"/></svg>Desligar</button>
+        </div>
+        <div id="wp-intercoms" class="wp-intercoms"></div>
+      </div>
     </main>
   </div>
 
@@ -111,6 +133,7 @@
       <symbol id="i-tree" viewBox="0 0 24 24"><rect x="9" y="2" width="6" height="5" rx="1"/><rect x="2" y="17" width="6" height="5" rx="1"/><rect x="16" y="17" width="6" height="5" rx="1"/><path d="M12 7v5M5 17v-3h14v3"/></symbol>
       <symbol id="i-help" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M9.5 9a2.5 2.5 0 1 1 3.5 2.3c-.6.3-1 .9-1 1.6v.6M12 17h.01"/></symbol>
       <symbol id="i-spark" viewBox="0 0 24 24"><path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8zM19 15l.9 2.1L22 18l-2.1.9L19 21l-.9-2.1L16 18l2.1-.9z"/></symbol>
+      <symbol id="i-mic" viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></symbol>
       <symbol id="i-door" viewBox="0 0 24 24"><path d="M5 21V4a1 1 0 0 1 1-1h12a1 1 0 0 1 1 1v17M3 21h18M15 12h.01"/></symbol>
       <symbol id="i-music" viewBox="0 0 24 24"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></symbol>
       <symbol id="i-user" viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/></symbol>
@@ -141,5 +164,7 @@
     </defs>
   </svg>
   <script src="/static/app.js"></script>
+  <script src="/static/vendor/jssip.min.js"></script>
+  <script src="/static/webphone.js"></script>
 </body>
 </html>

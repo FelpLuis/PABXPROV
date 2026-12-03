@@ -101,7 +101,7 @@ def test_full_pbx_config_generation(client, admin):
     assert "GotoIfTime(08:00-18:00,mon&tue&wed&thu&fri,*,*?open)" in dialplan
     assert f"Gosub(sub-outbound,s,1(trunk_acme_{trunk['id']},0${{OUTNUM}},1133334444,30))" in dialplan
     assert f"[in-acme-{trunk['id']}]" in dialplan and "exten => +1133334444,1" in dialplan
-    assert "[acme-600]" in queues and "member => PJSIP/acme_1001,0,1001 Ana,PJSIP/acme_1001" in queues
+    assert "[acme-600]" in queues and "member => Local/1001@ring-acme/n,0,1001 Ana,hint:1001@ring-acme" in queues
 
 
 def test_injection_is_sanitized(client, admin):
@@ -193,9 +193,9 @@ def test_panel_ip_allowlist(monkeypatch):
 
     from fastapi.testclient import TestClient
 
-    from app import main
+    from app import main, security
 
-    monkeypatch.setattr(main, "ALLOWED_NETWORKS", [ipaddress.ip_network("190.111.108.146/32")])
+    monkeypatch.setattr(security, "ALLOWED_NETWORKS", [ipaddress.ip_network("190.111.108.146/32")])
     allowed = TestClient(main.app, client=("190.111.108.146", 50000))
     blocked = TestClient(main.app, client=("203.0.113.9", 50000))
     local = TestClient(main.app, client=("127.0.0.1", 50000))
@@ -237,3 +237,33 @@ def test_device_state_normalization():
 
     assert [device_state(x) for x in ("Not in use", "In use", "Unavailable", "Ring+Inuse", "Ringing", "On Hold", None)] == \
         ["NOT_INUSE", "INUSE", "UNAVAILABLE", "RINGINUSE", "RINGING", "ONHOLD", ""]
+
+
+def test_webphone(client, admin, tenant):
+    from .conftest import TMP
+
+    ext = client.post("/api/extensions", json={"number": "1001", "name": "Ana"}, headers=admin).json()
+    client.post("/api/intercoms", json={"number": "9000", "name": "Portão", "door_code": "*1"}, headers=admin)
+    # sem ramal vinculado ao usuário
+    assert client.get("/api/webphone/config", headers=admin).status_code == 404
+    me = client.get("/api/auth/me", headers=admin).json()
+    me.update(extension_id=ext["id"])
+    assert client.put(f"/api/users/{me['id']}", json=me, headers=admin).status_code == 200
+    cfg = client.get("/api/webphone/config", headers=admin).json()
+    assert cfg["username"] == "acme_1001w" and cfg["password"] == ext["secret"]
+    assert cfg["intercoms"] == [{"number": "9000", "name": "Portão", "door_code": "*1"}]
+
+    pjsip = (TMP / "conf" / "pjsip_pabx.conf").read_text()
+    dp = (TMP / "conf" / "extensions_pabx.conf").read_text()
+    web = pjsip.split("[acme_1001w]")[1]
+    assert "webrtc=yes" in web and "allow=opus,ulaw,alaw,vp8,h264" in web and "rtp_timeout=30" in web
+    assert "Gosub(sub-ext,s,1(acme_1001,30,acme_1001w))" in dp
+    assert "exten => 1001,hint,PJSIP/acme_1001&PJSIP/acme_1001w" in dp
+
+    # túnel WebSocket exige token válido
+    import pytest
+    from starlette.websockets import WebSocketDisconnect
+
+    with pytest.raises(WebSocketDisconnect):
+        with client.websocket_connect("/api/webphone/ws?token=invalido") as ws:
+            ws.receive_text()

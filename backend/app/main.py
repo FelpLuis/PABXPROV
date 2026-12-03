@@ -22,6 +22,7 @@ logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name
 log = logging.getLogger("pabx")
 
 FRONTEND_DIR = Path(__file__).resolve().parents[2] / "frontend"
+DOWNLOADS_DIR = FRONTEND_DIR.parent / "downloads"  # apps do webphone gerados por install/build-apps.sh
 
 
 def init_db() -> None:
@@ -114,6 +115,8 @@ def health():
 
 if FRONTEND_DIR.is_dir():
     app.mount("/static", StaticFiles(directory=FRONTEND_DIR), name="static")
+    if DOWNLOADS_DIR.is_dir():  # criada pelo install.sh (a API roda sem permissão para criar em /opt/pabx)
+        app.mount("/downloads", StaticFiles(directory=DOWNLOADS_DIR), name="downloads")
 
     @app.get("/", include_in_schema=False)
     @app.get("/webphone", include_in_schema=False)  # mesmo app em modo só-webphone (janela própria / PWA)

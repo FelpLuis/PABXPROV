@@ -147,6 +147,7 @@ log "Instalando a aplicação em $APP_DIR"
 mkdir -p "$APP_DIR"
 rsync -a --delete --exclude '__pycache__' --exclude '*.pyc' --exclude '.pytest_cache' --exclude '*.db' \
   "$SRC_DIR/backend" "$SRC_DIR/frontend" "$APP_DIR/"
+mkdir -p "$APP_DIR/downloads" && chown asterisk:asterisk "$APP_DIR/downloads"  # apps do webphone (install/build-apps.sh)
 [ -d "$APP_DIR/venv" ] || python3 -m venv "$APP_DIR/venv"
 "$APP_DIR/venv/bin/pip" install -q --upgrade pip
 "$APP_DIR/venv/bin/pip" install -q -r "$APP_DIR/backend/requirements.txt"

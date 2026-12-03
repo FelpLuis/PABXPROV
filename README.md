@@ -182,6 +182,13 @@ Não dependem do Chrome: o app Windows traz o próprio motor de navegador (Elect
 No primeiro uso pedem o endereço do servidor (ex.: `https://190.111.110.14:48443`) e mostram a impressão digital do
 certificado para confirmar; depois disso só aceitam aquele certificado (se mudar, a conexão é bloqueada).
 
+**Gerar e publicar no próprio servidor** (fica para download no painel, só para os IPs liberados; o webphone mostra
+"Baixar app: Windows | Android" quando os arquivos existem):
+
+```bash
+cd /root/PABXPROV && bash install/build-apps.sh
+```
+
 | | Windows | Android |
 |---|---|---|
 | Código | `apps/desktop` | `apps/android` |

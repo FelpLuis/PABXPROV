@@ -4,25 +4,31 @@ import logging
 
 import websockets
 from fastapi import APIRouter, Depends, HTTPException, WebSocket, WebSocketDisconnect
-from sqlalchemy import select
+from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
 
+from ..asterisk.service import CALL_DIGITS
 from ..config import get_settings
 from ..db import SessionLocal, get_db
-from ..models import Extension, Intercom, Tenant, User
+from ..models import CallRecord, Extension, Intercom, Tenant, User
+from .calls import agent_channel_prefixes
 from ..security import get_current_user, ip_allowed, user_from_token
 
 log = logging.getLogger("pabx.webphone")
 router = APIRouter(prefix="/webphone", tags=["webphone"])
 
 
-@router.get("/config")
-def webphone_config(user: User = Depends(get_current_user), db: Session = Depends(get_db)):
-    """Credenciais do ramal web do usuário (o gêmeo WebRTC do ramal vinculado em Usuários)."""
+def _user_extension(user: User, db: Session) -> tuple[Extension, Tenant]:
     ext = db.get(Extension, user.extension_id) if user.extension_id else None
     if not ext or not ext.active:
         raise HTTPException(404, "Vincule um ramal ao seu usuário (Usuários > Editar > Ramal) para usar o webphone")
-    tenant = db.get(Tenant, ext.tenant_id)
+    return ext, db.get(Tenant, ext.tenant_id)
+
+
+@router.get("/config")
+def webphone_config(user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    """Credenciais do ramal web do usuário (o gêmeo WebRTC do ramal vinculado em Usuários)."""
+    ext, tenant = _user_extension(user, db)
     intercoms = db.scalars(select(Intercom).where(Intercom.tenant_id == tenant.id, Intercom.active.is_(True))).all()
     return {
         "username": f"{tenant.slug}_{ext.number}w",
@@ -33,6 +39,45 @@ def webphone_config(user: User = Depends(get_current_user), db: Session = Depend
         "ws_path": "/api/webphone/ws",
         "intercoms": [{"number": i.number, "name": i.name, "door_code": i.door_code or ""} for i in intercoms],
     }
+
+
+@router.get("/digits/{linkedid}")
+def call_digits(linkedid: str, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    """Teclas que o outro lado digitou nesta chamada desde a URA (sem as do próprio usuário)."""
+    ext, tenant = _user_extension(user, db)
+    entry = CALL_DIGITS.get(linkedid)
+    if not entry or entry["tenant"] != tenant.slug:
+        return {"digits": []}
+    own = tuple(p for p in agent_channel_prefixes(tenant, ext) if p.startswith("PJSIP/"))
+    return {"digits": [i["digit"] for i in entry["items"] if not i["channel"].startswith(own)]}
+
+
+@router.get("/history")
+def call_history(limit: int = 50, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    """Últimas ligações do ramal do usuário (aparelho, webphone e filas), do registro de chamadas."""
+    ext, tenant = _user_extension(user, db)
+    prefixes = agent_channel_prefixes(tenant, ext)
+    q = (
+        select(CallRecord)
+        .where(CallRecord.tenant_id == tenant.id)
+        .where(or_(*[c.like(f"{p}%") for p in prefixes for c in (CallRecord.channel, CallRecord.dstchannel)]))
+        .order_by(CallRecord.start.desc(), CallRecord.id.desc())
+        .limit(min(max(limit, 1), 200))
+    )
+    items = []
+    for r in db.scalars(q):
+        outgoing = (r.channel or "").startswith(tuple(prefixes))
+        items.append({
+            "id": r.id,
+            "start": r.start,
+            "direction": "out" if outgoing else "in",
+            "missed": not outgoing and r.disposition != "ANSWERED",
+            "number": (r.dst if outgoing else r.src) or "",
+            "name": "" if outgoing else (r.callerid or ""),
+            "billsec": r.billsec,
+            "disposition": r.disposition,
+        })
+    return items
 
 
 @router.websocket("/ws")

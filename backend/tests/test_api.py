@@ -267,3 +267,49 @@ def test_webphone(client, admin, tenant):
     with pytest.raises(WebSocketDisconnect):
         with client.websocket_connect("/api/webphone/ws?token=invalido") as ws:
             ws.receive_text()
+
+
+def test_webphone_digits_and_history(client, admin, root):
+    from app.asterisk.service import CALL_DIGITS, record_dtmf, store_cdr
+
+    ext = client.post("/api/extensions", json={"number": "1001", "name": "Ana"}, headers=admin).json()
+    me = client.get("/api/auth/me", headers=admin).json()
+    me.update(extension_id=ext["id"])
+    client.put(f"/api/users/{me['id']}", json=me, headers=admin)
+
+    CALL_DIGITS.clear()
+    ev = lambda ch, d, direction="Received", acct="acme": {"Channel": ch, "Digit": d, "Direction": direction, "Linkedid": "L1", "AccountCode": acct}
+    record_dtmf(ev("PJSIP/trunk_acme_1-0001", "1"))        # cliente na URA
+    record_dtmf(ev("PJSIP/trunk_acme_1-0001", "3"))
+    record_dtmf(ev("PJSIP/trunk_acme_1-0001", "9", "Sent"))  # eco do Asterisk: ignorado
+    record_dtmf(ev("Local/1001@ring-acme-0001;1", "5"))     # canal local: ignorado
+    record_dtmf(ev("PJSIP/acme_1001w-0002", "#"))           # o próprio atendente: não aparece para ele
+    assert client.get("/api/webphone/digits/L1", headers=admin).json() == {"digits": ["1", "3"]}
+    assert client.get("/api/webphone/digits/nao-existe", headers=admin).json() == {"digits": []}
+
+    # outra empresa não lê os dígitos
+    client.post("/api/tenants", json={"name": "Beta", "slug": "beta", "admin_email": "b@b.com", "admin_password": "beta1234"}, headers=root)
+    record_dtmf({**ev("PJSIP/trunk_beta_9-1", "7"), "Linkedid": "L2", "AccountCode": "beta"})
+    assert client.get("/api/webphone/digits/L2", headers=admin).json() == {"digits": []}
+
+    store_cdr({"AccountCode": "acme", "Source": "11988887777", "Destination": "1001", "CallerID": '"Cliente" <11988887777>',
+               "Channel": "PJSIP/trunk_acme_1-0001", "DestinationChannel": "PJSIP/acme_1001w-0002",
+               "StartTime": "2026-12-03 10:00:00", "Duration": "30", "BillableSeconds": "25", "Disposition": "ANSWERED", "UniqueID": "h1"})
+    store_cdr({"AccountCode": "acme", "Source": "1001", "Destination": "011999998888", "Channel": "PJSIP/acme_1001w-0003",
+               "DestinationChannel": "PJSIP/trunk_acme_1-0004", "StartTime": "2026-12-03 11:00:00", "Duration": "5",
+               "BillableSeconds": "0", "Disposition": "NO ANSWER", "UniqueID": "h2"})
+    store_cdr({"AccountCode": "acme", "Source": "11977776666", "Destination": "1001", "Channel": "PJSIP/trunk_acme_1-0005",
+               "DestinationChannel": "Local/1001@ring-acme-0001;1", "StartTime": "2026-12-03 12:00:00", "Duration": "20",
+               "BillableSeconds": "0", "Disposition": "NO ANSWER", "UniqueID": "h3"})
+    store_cdr({"AccountCode": "acme", "Source": "1002", "Destination": "1003", "Channel": "PJSIP/acme_1002-1",
+               "StartTime": "2026-12-03 12:30:00", "Duration": "5", "BillableSeconds": "5", "Disposition": "ANSWERED", "UniqueID": "h4"})
+    h = client.get("/api/webphone/history", headers=admin).json()
+    assert [(x["direction"], x["number"], x["missed"]) for x in h] == [
+        ("in", "11977776666", True), ("out", "011999998888", False), ("in", "11988887777", False)]
+
+
+def test_webphone_app_routes(client):
+    assert "wp-fab" in client.get("/webphone").text
+    m = client.get("/manifest.webmanifest")
+    assert m.headers["content-type"].startswith("application/manifest+json") and m.json()["start_url"] == "/webphone"
+    assert client.get("/sw.js").headers["content-type"].startswith("text/javascript")

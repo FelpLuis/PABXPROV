@@ -38,6 +38,12 @@ direto do **IXC Provedor**.
   interfones; recebe chamadas junto com o telefone de mesa (inclusive das filas); teclado DTMF, mudo, espera, vídeo do
   porteiro e botão **Abrir porta**. Usa o ramal vinculado ao usuário (Usuários › Editar › Ramal) e conecta pela mesma
   porta HTTPS do painel; nada novo para liberar no firewall. Números do registro de chamadas viram clique-para-ligar.
+  - Também abre em janela própria em `https://SEU_IP:48443/webphone` (botão ↗ no webphone) e pode ser **instalado como
+    app** (menu do navegador › Instalar / "Adicionar à tela inicial"); com o app aberto, o botão do painel fica em espera
+    para não tocar duas vezes no mesmo computador.
+  - **Histórico** de chamadas do ramal (recebidas, feitas e perdidas) com clique para retornar.
+  - **Vídeo** do interfone/ramal com câmera e **teclas digitadas pelo cliente desde a URA**, mostradas já enquanto
+    toca e ao vivo durante a ligação.
 - Filas de atendimento (rodízio, tocar todos, menos recente...), URAs com menu de teclas, upload de áudios
   (convertidos automaticamente para o formato do Asterisk).
 - **Todas as ligações registradas** (CDR): entrada, saída, interna e discador, com filtros, exportação CSV e

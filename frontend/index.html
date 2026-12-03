@@ -6,6 +6,7 @@
   <meta name="theme-color" content="#1b0688">
   <title>PABX em Nuvem</title>
   <link id="favicon" rel="icon" href="data:,">
+  <link rel="manifest" href="/manifest.webmanifest">
   <link id="apple-icon" rel="apple-touch-icon" href="data:,">
   <script>
     // aplica o tema antes de desenhar a página (evita piscar)
@@ -79,16 +80,21 @@
       </header>
       <section id="page" class="page"></section>
       <!-- Webphone -->
+      <div class="brand-slot wp-brand" data-variant="dark"></div>
       <button id="wp-fab" class="wp-fab hidden" aria-label="Abrir webphone" title="Webphone"><svg class="icon lg"><use href="#i-phone"/></svg></button>
       <div id="wp" class="wp hidden" role="dialog" aria-label="Webphone">
         <div class="wp-head">
           <div><b>Webphone</b><span id="wp-me" class="wp-me"></span></div>
           <span id="wp-status" class="badge">Desconectado</span>
+          <button class="btn ghost icon-only" id="wp-popout" aria-label="Abrir webphone em janela própria" title="Abrir em janela própria / instalar como app"><svg class="icon sm"><use href="#i-out"/></svg></button>
           <button class="btn ghost icon-only" id="wp-close" aria-label="Fechar webphone"><svg class="icon sm"><use href="#i-x"/></svg></button>
         </div>
         <video id="wp-video" class="wp-video hidden" autoplay playsinline muted></video>
         <audio id="wp-audio" autoplay></audio>
-        <div class="wp-call-info"><div id="wp-peer" class="wp-peer"></div><div id="wp-state" class="wp-state"></div></div>
+        <div class="wp-call-info"><div id="wp-peer" class="wp-peer"></div><div id="wp-state" class="wp-state"></div>
+          <div id="wp-digits" class="wp-digits hidden" aria-live="polite"></div></div>
+        <div class="wp-tabs" role="tablist"><button role="tab" class="on" data-wptab="keys">Teclado</button><button role="tab" data-wptab="history">Histórico</button></div>
+        <div id="wp-history" class="wp-history hidden"></div>
         <div class="wp-dial"><input id="wp-number" inputmode="tel" placeholder="Número, ramal ou interfone" aria-label="Número"><button class="btn primary icon-only" id="wp-call" aria-label="Ligar"><svg class="icon"><use href="#i-phone"/></svg></button></div>
         <div id="wp-keys" class="wp-keys"></div>
         <div class="wp-actions">

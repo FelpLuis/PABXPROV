@@ -104,6 +104,7 @@ function wpAttach(session, incoming, request) {
   wpState(incoming ? (icm ? "Interfone chamando…" : "Chamada recebida…") : "Chamando…");
   wp$("wp-answer").classList.toggle("hidden", !incoming);
   if (incoming) wpRing(true);
+  if (incoming && window.PabxNative) PabxNative.incoming(String(who || number)); // app Windows/Android: notificação do sistema
   if (session.connection) wpBindMedia(session.connection);
   session.on("peerconnection", (e) => wpBindMedia(e.peerconnection));
   session.on("progress", () => !incoming && wpState("Tocando…"));
@@ -116,6 +117,7 @@ function wpAttach(session, incoming, request) {
   });
   const end = (e) => {
     wpRing(false);
+    if (window.PabxNative) PabxNative.ended();
     clearInterval(WP.timer);
     clearInterval(WP.digitsTimer);
     setTimeout(wpHistory, 1500); // o registro (CDR) chega logo após desligar

@@ -115,6 +115,7 @@ for r in (
     telephony.outbound_router,
     telephony.queues_router,
     telephony.ivrs_router,
+    telephony.intercoms_router,
     calls.router,
     dialer.router,
     system.router,

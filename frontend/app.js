@@ -20,7 +20,7 @@ const ROLE_LABEL = { superadmin: "Revendedor", admin: "Administrador", superviso
 // ---------------------------------------------------------------- identidade visual
 const BRAND_DEFAULT = {
   company_name: "UPDOWN Telecom", product_name: "PABX em Nuvem", tagline: "Telefonia em nuvem para o seu negócio",
-  primary_color: "#1650d8", accent_color: "#0fb5ae", sidebar_color: "#0b1530", logo: null, logo_dark: null, favicon: null,
+  primary_color: "#2100cf", accent_color: "#00bff2", sidebar_color: "#1b0688", logo: null, logo_dark: null, favicon: null,
   support_phone: "", support_email: "", website: "",
 };
 state.branding = { ...BRAND_DEFAULT, ...(JSON.parse(localStorage.getItem("pabx_branding") || "null") || {}) };
@@ -589,6 +589,53 @@ pages.outbound = crudPage({
   ],
   defaults: { patterns: ["_0XXXXXXXXX.", "_XXXXXXXXXX."] },
 });
+pages.intercoms = async (el) => {
+  const page = crudPage({
+    title: "Interfones e portarias",
+    sub: "Tronco SIP virtual para porteiros IP (ex.: Intelbras XPE): chamam qualquer ramal, fila ou URA da empresa",
+    path: "/intercoms",
+    columns: [
+      { label: "Interfone", render: (r) => `<div class="cell-title">${esc(r.number)}</div><div class="cell-sub">${esc(r.name)}</div>` },
+      { label: "Conexão", render: (r) => (r.auth_mode === "ip" ? `<span class="badge">Por IP · ${esc(r.ip_address)}</span>` : `<span class="badge brand">Registro SIP</span>`) },
+      { label: "Sem número chama", render: (r) => destLabel(r.dest_type, r.dest_value) },
+      { label: "Abertura", render: (r) => (r.door_code ? `<code>${esc(r.door_code)}</code>` : "—") },
+      { label: "Vídeo", render: (r) => yesNo(r.video) },
+      { label: "Ativo", render: (r) => yesNo(r.active) },
+    ],
+    fields: [
+      { name: "number", label: "Número do interfone", required: true, help: "Ramais ligam para este número para atender/ver a câmera" },
+      { name: "name", label: "Nome", required: true, placeholder: "Portão social" },
+      { name: "auth_mode", label: "Conexão", type: "select", options: [["register", "Registro SIP (usuário e senha)"], ["ip", "Por IP fixo (sem registro)"]] },
+      { name: "ip_address", label: "IP do porteiro (modo por IP)", placeholder: "192.168.0.50" },
+      { name: "secret", label: "Senha SIP", help: "Vazio = gerar automaticamente / manter atual" },
+      { name: "dtmf_mode", label: "DTMF (abertura da porta)", type: "select", options: [["rfc4733", "RFC2833 (padrão Intelbras)"], ["info", "SIP INFO"], ["inband", "Inband"], ["auto", "Automático"]] },
+      { name: "door_code", label: "Código de abertura", placeholder: "Ex.: *1", help: "Anotação do código configurado no porteiro; quem atende digita para abrir" },
+      ...destFields("dest", "Se o porteiro chamar sem número"),
+      { name: "video", label: "Vídeo (H.264)", type: "checkbox", default: true },
+      { name: "active", label: "Ativo", type: "checkbox", default: true },
+    ],
+    defaults: { auth_mode: "register", dtmf_mode: "rfc4733", video: true },
+    beforeSave: (d) => { if (!d.secret) delete d.secret; return d; },
+    extraActions: (r) => `<button class="btn small" data-icsip="${r.id}">${ic("key", "sm")}Configurar porteiro</button>`,
+    empty: ["Nenhum interfone", "Cadastre os porteiros IP das portarias para chamarem os ramais."],
+  });
+  const { rows } = await page(el);
+  el.querySelectorAll("[data-icsip]").forEach((b) => (b.onclick = () => guard(async () => {
+    const r = rows.find((x) => x.id === Number(b.dataset.icsip));
+    const s = await api("GET", "/system/status", undefined, { tenant: false });
+    const tenant = state.tenants.find((t) => t.id === r.tenant_id);
+    const user = `${tenant ? tenant.slug : ""}_${r.number}`;
+    openModal(`Porteiro ${r.number} · ${r.name}`, `<p class="muted" style="margin-top:0">No porteiro Intelbras (menu <b>SIP</b> da interface web do equipamento):</p>
+      <dl class="kv">${r.auth_mode === "ip"
+        ? `<dt>Modo</dt><dd>Chamada direta por IP (sem servidor SIP)</dd><dt>IP do PABX</dt><dd>${esc(s.sip_host)}</dd><dt>Porta</dt><dd>${s.sip_port}</dd><dt>IP do porteiro cadastrado</dt><dd>${esc(r.ip_address)}</dd>`
+        : `<dt>Servidor SIP</dt><dd>${esc(s.sip_host)}</dd><dt>Porta</dt><dd>${s.sip_port} (UDP)</dd><dt>Usuário / Ramal</dt><dd>${esc(user)}</dd><dt>Usuário de autenticação</dt><dd>${esc(user)}</dd><dt>Senha</dt><dd>${esc(r.secret)}</dd>`}
+        <dt>Botão de chamada</dt><dd>número do ramal, fila ou URA a chamar (ex.: 1001)</dd>
+        <dt>DTMF</dt><dd>${r.dtmf_mode === "rfc4733" ? "RFC2833" : esc(r.dtmf_mode)}</dd>
+        <dt>Código de abertura</dt><dd>${esc(r.door_code || "o configurado no porteiro")}</dd></dl>
+      <p class="muted" style="margin-bottom:0">Quem atende digita o código de abertura no telefone para liberar a porta. O porteiro só chama números internos (não usa as operadoras).</p>`);
+  })));
+};
+
 pages.queues = crudPage({
   title: "Filas de atendimento", sub: "Distribuição de chamadas entre os agentes",
   path: "/queues",
@@ -1062,6 +1109,7 @@ const MENU = [
   { id: "outbound", label: "Rotas de saída", icon: "out", role: isAdmin },
   { id: "queues", label: "Filas", icon: "users", role: isAdmin },
   { id: "ivrs", label: "URAs", icon: "tree", role: isAdmin },
+  { id: "intercoms", label: "Interfones", icon: "door", role: isAdmin },
   { id: "audios", label: "Áudios", icon: "music", role: isAdmin },
   { id: "users", label: "Usuários", icon: "user", role: isAdmin },
 ];

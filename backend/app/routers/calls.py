@@ -173,6 +173,12 @@ async def dashboard(tenant: Tenant = Depends(tenant_scope), db: Session = Depend
 
 
 # ---------------- ao vivo ----------------
+def device_state(raw: str | None) -> str:
+    """AMI devolve "Not in use", "In use", "Ring+Inuse"...; o painel usa NOT_INUSE, INUSE, RINGINUSE."""
+    s = (raw or "").upper().replace(" ", "_").replace("+", "")
+    return {"NOT_IN_USE": "NOT_INUSE", "IN_USE": "INUSE", "ON_HOLD": "ONHOLD"}.get(s, s)
+
+
 async def _live_snapshot(tenant: Tenant) -> dict:
     ami = get_ami()
     if not ami or not ami.connected:
@@ -202,9 +208,9 @@ async def _live_snapshot(tenant: Tenant) -> dict:
     for e in endpoints:
         name = e.get("ObjectName", "")
         if name.startswith(prefix):
-            eps.append({"type": "ramal", "name": name[len(prefix):], "endpoint": name, "state": e.get("DeviceState")})
+            eps.append({"type": "ramal", "name": name[len(prefix):], "endpoint": name, "state": device_state(e.get("DeviceState"))})
         elif name.startswith(trunk_prefix):
-            eps.append({"type": "tronco", "name": name, "endpoint": name, "state": e.get("DeviceState")})
+            eps.append({"type": "tronco", "name": name, "endpoint": name, "state": device_state(e.get("DeviceState"))})
     return {"connected": True, "channels": chans, "endpoints": eps}
 
 

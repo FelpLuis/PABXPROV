@@ -14,14 +14,14 @@ from .common import audit
 router = APIRouter(prefix="/branding", tags=["identidade visual"])
 
 HEX = r"^#[0-9a-fA-F]{6}$"
-# Valores provisórios: substitua pelas cores/logo oficiais da UPDOWN no painel (Sistema > Identidade visual)
+# Paleta oficial UPDOWN; logos e favicon ficam em frontend/brand/
 DEFAULTS = {
     "company_name": "UPDOWN Telecom",
     "product_name": "PABX em Nuvem",
     "tagline": "Telefonia em nuvem para o seu negócio",
-    "primary_color": "#1650d8",
-    "accent_color": "#0fb5ae",
-    "sidebar_color": "#0b1530",
+    "primary_color": "#2100cf",
+    "accent_color": "#00bff2",
+    "sidebar_color": "#1b0688",
     "logo": None,
     "logo_dark": None,
     "favicon": None,

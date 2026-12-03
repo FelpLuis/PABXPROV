@@ -23,13 +23,17 @@ direto do **IXC Provedor**.
 - Painel moderno e responsivo (computador, tablet e celular), com modo claro/escuro.
 - Identidade visual configurável em *Revenda › Identidade visual*: nome, logotipo (versões para fundo claro e escuro),
   cores principal/destaque/menu, frase da tela de login e contatos de suporte — aplicados em todo o painel e no login.
-  Vem configurado como **UPDOWN Telecom**.
+  Vem com a identidade **UPDOWN** (logos, favicon e paleta oficiais em `frontend/brand/`).
 
 **PABX (por empresa)**
 - Ramais SIP (criação em lote, senha gerada, dados para configurar o aparelho/softphone, WebRTC opcional).
 - Um ou **vários troncos SIP** por empresa (com registro ou por IP), limite de canais, prefixo de discagem e bina.
 - Rotas de entrada por DID com **horário de atendimento**; destino padrão por tronco.
 - Rotas de saída por padrão de discagem com **failover** entre troncos.
+- **Interfones / portarias (Intelbras e outros porteiros IP SIP):** cada porteiro vira um tronco SIP virtual
+  (registro com usuário/senha ou por IP fixo), chama **qualquer número interno** da empresa (ramal, fila, URA), aceita
+  vídeo H.264 e repassa o DTMF de abertura da porta. Nunca disca para fora pelas operadoras. Os ramais também podem
+  ligar para o porteiro.
 - Filas de atendimento (rodízio, tocar todos, menos recente...), URAs com menu de teclas, upload de áudios
   (convertidos automaticamente para o formato do Asterisk).
 - **Todas as ligações registradas** (CDR): entrada, saída, interna e discador, com filtros, exportação CSV e

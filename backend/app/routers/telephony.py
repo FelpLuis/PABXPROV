@@ -6,7 +6,7 @@ from sqlalchemy.orm import Session
 from .. import schemas
 from ..config import get_settings
 from ..db import get_db
-from ..models import AudioFile, Extension, InboundRoute, Ivr, OutboundRoute, Queue, Tenant, Trunk, User
+from ..models import AudioFile, Extension, InboundRoute, Intercom, Ivr, OutboundRoute, Queue, Tenant, Trunk, User
 from ..security import generate_secret, require_admin
 from .common import audit, crud_router, ensure_number_free, schedule_apply, tenant_scope
 
@@ -59,6 +59,17 @@ outbound_router = crud_router(
 )
 queues_router = crud_router(
     "/queues", Queue, schemas.QueueBase, schemas.QueueOut, "fila", numbered=True, before_save=_queue_before_save
+)
+def _intercom_before_save(db, tenant, values, obj):
+    if values["auth_mode"] == "ip" and not values.get("ip_address"):
+        raise HTTPException(422, "Informe o IP do porteiro para o modo por IP")
+    if not values.get("secret"):
+        values["secret"] = obj.secret if obj else generate_secret(16)
+
+
+intercoms_router = crud_router(
+    "/intercoms", Intercom, schemas.IntercomBase, schemas.IntercomOut, "interfone", numbered=True,
+    before_save=_intercom_before_save,
 )
 ivrs_router = crud_router("/ivrs", Ivr, schemas.IvrBase, schemas.IvrOut, "URA", numbered=True, before_save=_ivr_before_save)
 

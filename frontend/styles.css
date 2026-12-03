@@ -4,9 +4,13 @@
    execução a partir de Sistema > Identidade visual. Os valores abaixo são padrões.
    ============================================================================= */
 :root {
-  --brand: #1650d8;
-  --accent: #0fb5ae;
-  --sidebar-bg: #0b1530;
+  /* Paleta UPDOWN: #2100cf azul elétrico · #00bff2 ciano · #c16ffd lilás · #1b0688 índigo · #01017a · #03317f · #9579b7 */
+  --brand: #2100cf;
+  --accent: #00bff2;
+  --sidebar-bg: #1b0688;
+  --brand-3: #c16ffd;
+  --brand-ink: var(--brand);
+  --brand-grad: linear-gradient(90deg, var(--accent) 0%, var(--brand) 55%, var(--brand-3) 100%);
   --brand-strong: color-mix(in oklab, var(--brand) 82%, black);
   --brand-soft: color-mix(in oklab, var(--brand) 12%, var(--surface));
   --brand-ring: color-mix(in oklab, var(--brand) 35%, transparent);
@@ -41,6 +45,7 @@
   color-scheme: light;
 }
 :root[data-theme="dark"] {
+  --brand-ink: color-mix(in oklab, var(--brand) 45%, white);
   --bg: #0b1220;
   --surface: #131c2e;
   --surface-2: #182338;
@@ -63,12 +68,12 @@
 * { box-sizing: border-box; }
 html, body { height: 100%; }
 body { margin: 0; font: 14px/1.5 var(--font); background: var(--bg); color: var(--text); -webkit-font-smoothing: antialiased; }
-a { color: var(--brand); }
+a { color: var(--brand-ink); }
 .hidden { display: none !important; }
 .muted { color: var(--muted); }
 .error { color: var(--crit); min-height: 1.2em; font-size: 13px; }
 h1, h2, h3, h4 { margin: 0; line-height: 1.25; color: var(--text); }
-h2 { font-size: 20px; font-weight: 650; }
+h2 { font-size: 22px; font-weight: 700; letter-spacing: -.01em; }
 h3 { font-size: 15px; font-weight: 600; }
 h4 { font-size: 13px; font-weight: 600; margin: 14px 0 8px; }
 code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; background: var(--surface-2); border: 1px solid var(--border); padding: 1px 6px; border-radius: 6px; }
@@ -79,7 +84,7 @@ code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 1
 
 /* ---------------------------------------------------------------- marca */
 .brand-mark { display: inline-flex; align-items: center; gap: 10px; text-decoration: none; color: inherit; min-width: 0; }
-.brand-mark img { max-height: 36px; max-width: 170px; object-fit: contain; display: block; }
+.brand-mark img { max-height: 40px; max-width: 180px; object-fit: contain; display: block; }
 .brand-icon { width: 36px; height: 36px; border-radius: 10px; object-fit: contain; flex-shrink: 0; }
 .brand-logo-fallback { width: 36px; height: 36px; border-radius: 10px; display: grid; place-items: center; flex-shrink: 0;
   background: linear-gradient(135deg, var(--brand), var(--accent)); color: #fff; box-shadow: 0 6px 14px -6px var(--brand); }
@@ -91,11 +96,13 @@ code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 1
 /* ---------------------------------------------------------------- login */
 .login { min-height: 100vh; display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(380px, .9fr); }
 .login-hero { position: relative; overflow: hidden; color: #fff; padding: 48px 56px; display: flex; flex-direction: column; justify-content: space-between;
-  background: radial-gradient(1200px 600px at 110% -10%, color-mix(in oklab, var(--accent) 55%, transparent), transparent 60%),
-              linear-gradient(150deg, var(--brand) 0%, var(--sidebar-bg) 78%); }
+  background: radial-gradient(900px 520px at 105% -5%, color-mix(in oklab, var(--accent) 50%, transparent), transparent 60%),
+              radial-gradient(700px 520px at -10% 110%, color-mix(in oklab, var(--brand-3) 45%, transparent), transparent 60%),
+              linear-gradient(150deg, var(--brand) 0%, var(--sidebar-bg) 70%, #01017a 100%); }
+.login-hero::before { content: ""; position: absolute; left: 0; right: 0; top: 0; height: 4px; background: var(--brand-grad); }
 .login-hero::after { content: ""; position: absolute; inset: auto -120px -160px auto; width: 460px; height: 460px; border-radius: 50%;
   border: 60px solid rgba(255, 255, 255, .06); }
-.login-hero .brand-mark img { max-height: 48px; max-width: 240px; }
+.login-hero .brand-mark img { max-height: 64px; max-width: 300px; }
 .login-hero h1 { color: #fff; font-size: clamp(28px, 3.2vw, 42px); font-weight: 750; letter-spacing: -.02em; max-width: 520px; margin-bottom: 14px; }
 .login-hero p { font-size: 16px; opacity: .85; max-width: 480px; margin: 0; }
 .login-features { display: grid; gap: 14px; margin-top: 32px; max-width: 460px; position: relative; z-index: 1; }
@@ -123,7 +130,8 @@ code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 1
 .sidebar nav .group { padding: 16px 10px 6px; font-size: 10.5px; font-weight: 700; text-transform: uppercase; letter-spacing: .09em; color: rgba(200, 208, 224, .5); }
 .sidebar nav a { display: flex; align-items: center; gap: 11px; padding: 9px 10px; margin: 1px 0; color: #c8d0e0; text-decoration: none; border-radius: 9px; font-weight: 500; position: relative; }
 .sidebar nav a:hover { background: rgba(255, 255, 255, .06); color: #fff; }
-.sidebar nav a.active { background: color-mix(in oklab, var(--brand) 85%, transparent); color: #fff; box-shadow: 0 8px 18px -10px var(--brand); }
+.sidebar nav a.active { background: linear-gradient(90deg, var(--brand), color-mix(in oklab, var(--brand) 60%, var(--brand-3))); color: #fff; box-shadow: 0 10px 22px -12px var(--brand-3); }
+.sidebar nav a.active::before { content: ""; position: absolute; left: -12px; top: 8px; bottom: 8px; width: 4px; border-radius: 0 4px 4px 0; background: var(--accent); }
 .sidebar-foot { padding: 14px 18px; border-top: 1px solid rgba(255, 255, 255, .06); font-size: 12px; color: rgba(200, 208, 224, .65); }
 .sidebar-foot a { color: inherit; }
 .backdrop { position: fixed; inset: 0; background: rgba(6, 10, 22, .5); z-index: 35; backdrop-filter: blur(2px); }
@@ -171,7 +179,7 @@ main { margin-left: var(--sidebar-w); min-height: 100vh; display: flex; flex-dir
 .btn:hover { background: var(--surface-2); border-color: var(--muted); }
 .btn:active { transform: translateY(1px); }
 .btn:disabled { opacity: .5; cursor: not-allowed; }
-.btn.primary { background: var(--brand); border-color: var(--brand); color: #fff; box-shadow: 0 6px 14px -8px var(--brand); }
+.btn.primary { background: linear-gradient(135deg, var(--brand), color-mix(in oklab, var(--brand) 70%, var(--brand-3))); border-color: var(--brand); color: #fff; box-shadow: 0 8px 16px -8px var(--brand); }
 .btn.primary:hover { background: var(--brand-strong); border-color: var(--brand-strong); }
 .btn.ghost { background: transparent; border-color: transparent; box-shadow: none; }
 .btn.ghost:hover { background: var(--surface-2); }
@@ -198,7 +206,7 @@ select[multiple] { min-height: 130px; padding: 6px; }
 .help { font-weight: 400; font-size: 12px; color: var(--muted); }
 .days { display: flex; flex-wrap: wrap; gap: 6px; }
 .days label { flex-direction: row; align-items: center; gap: 6px; padding: 6px 10px; border: 1px solid var(--border-strong); border-radius: 999px; font-weight: 500; color: var(--text); cursor: pointer; }
-.days label:has(input:checked) { background: var(--brand-soft); border-color: var(--brand); color: var(--brand); }
+.days label:has(input:checked) { background: var(--brand-soft); border-color: var(--brand); color: var(--brand-ink); }
 .days input { width: 14px; height: 14px; }
 fieldset { border: 1px solid var(--border); border-radius: var(--radius); padding: 16px; margin: 18px 0 0; min-width: 0; background: var(--surface-2); }
 legend { font-weight: 650; padding: 0 8px; color: var(--text); }
@@ -215,7 +223,7 @@ legend { font-weight: 650; padding: 0 8px; color: var(--text); }
 
 .stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(165px, 1fr)); gap: 14px; margin-bottom: 16px; }
 .stat { display: flex; gap: 14px; align-items: center; padding: 16px 18px; }
-.stat .chip { width: 44px; height: 44px; border-radius: 12px; display: grid; place-items: center; background: var(--brand-soft); color: var(--brand); flex-shrink: 0; }
+.stat .chip { width: 44px; height: 44px; border-radius: 12px; display: grid; place-items: center; background: var(--brand-soft); color: var(--brand-ink); flex-shrink: 0; }
 .stat .chip.accent { background: var(--accent-soft); color: color-mix(in oklab, var(--accent) 70%, var(--text)); }
 .stat .chip.good { background: var(--good-bg); color: var(--good); }
 .stat .chip.warn { background: var(--warn-bg); color: var(--warn); }
@@ -235,7 +243,7 @@ legend { font-weight: 650; padding: 0 8px; color: var(--text); }
 .badge.warn { background: var(--warn-bg); color: var(--warn); border-color: transparent; }
 .badge.serious { background: var(--serious-bg); color: var(--serious); border-color: transparent; }
 .badge.bad { background: var(--crit-bg); color: var(--crit); border-color: transparent; }
-.badge.brand { background: var(--brand-soft); color: var(--brand); border-color: transparent; }
+.badge.brand { background: var(--brand-soft); color: var(--brand-ink); border-color: transparent; }
 
 /* ---------------------------------------------------------------- tabelas */
 .table-wrap { overflow-x: auto; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); box-shadow: var(--shadow-sm); }
@@ -354,3 +362,8 @@ audio { height: 34px; max-width: 260px; }
 .swatches { display: flex; gap: 8px; }
 .swatches i { width: 28px; height: 28px; border-radius: 8px; display: inline-block; border: 1px solid var(--border); }
 @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
+
+/* faixa da marca sob o topo */
+.topbar::after { content: ""; position: absolute; left: 0; right: 0; bottom: -1px; height: 2px; background: var(--brand-grad); opacity: .85; }
+.stat { transition: box-shadow .2s, transform .2s; }
+.stat:hover { box-shadow: var(--shadow); transform: translateY(-1px); }

@@ -89,7 +89,8 @@ def _pjsip_extension(ext: Extension, tenant: Tenant) -> str:
             "type=endpoint",
             f"context=from-ext-{tenant.slug}",
             "disallow=all",
-            "allow=opus,ulaw,alaw,vp8,h264" if web else "allow=alaw,ulaw,g722,h264",
+            # sem opus: o Asterisk do Ubuntu não traz codec_opus; via fila (canal Local) o navegador escolhia opus e a chamada caía
+            "allow=ulaw,alaw,vp8,h264" if web else "allow=alaw,ulaw,g722,h264",
             f"auth={ep}",
             f"aors={ep}",
             f'callerid="{name}" <{safe(ext.number)}>',

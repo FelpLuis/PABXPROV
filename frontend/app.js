@@ -20,7 +20,7 @@ const ROLE_LABEL = { superadmin: "Revendedor", admin: "Administrador", superviso
 
 // ---------------------------------------------------------------- identidade visual
 const BRAND_DEFAULT = {
-  company_name: "UPDOWN Telecom", product_name: "PABX em Nuvem", tagline: "Telefonia em nuvem para o seu negócio",
+  company_name: "UPDOWN Internet", product_name: "PABX em Nuvem", tagline: "Telefonia em nuvem para o seu negócio",
   primary_color: "#2100cf", accent_color: "#00bff2", sidebar_color: "#1b0688", logo: null, logo_dark: null, favicon: null,
   support_phone: "", support_email: "", website: "",
 };

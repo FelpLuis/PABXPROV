@@ -151,7 +151,7 @@ def test_reseller_summary(client, root, tenant):
 
 def test_branding(client, root, admin):
     b = client.get("/api/branding").json()  # público
-    assert b["company_name"] == "UPDOWN Telecom" and b["primary_color"] == "#2100cf"
+    assert b["company_name"] == "UPDOWN Internet" and b["primary_color"] == "#2100cf"
     assert b["logo"] == "/static/brand/logo.png" and b["favicon"] == "/static/brand/favicon.png"  # pacote oficial
     payload = {**{k: b[k] for k in ("company_name", "product_name", "tagline", "support_phone", "support_email", "website")},
                "primary_color": "#ff0000", "accent_color": "#00ff00", "sidebar_color": "#000000"}

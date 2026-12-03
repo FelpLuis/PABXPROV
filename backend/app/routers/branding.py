@@ -16,7 +16,7 @@ router = APIRouter(prefix="/branding", tags=["identidade visual"])
 HEX = r"^#[0-9a-fA-F]{6}$"
 # Paleta oficial UPDOWN; logos e favicon ficam em frontend/brand/
 DEFAULTS = {
-    "company_name": "UPDOWN Telecom",
+    "company_name": "UPDOWN Internet",
     "product_name": "PABX em Nuvem",
     "tagline": "Telefonia em nuvem para o seu negócio",
     "primary_color": "#2100cf",

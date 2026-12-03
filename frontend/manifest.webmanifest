@@ -1,0 +1,14 @@
+{
+  "name": "UPDOWN Webphone",
+  "short_name": "Webphone",
+  "description": "Webphone UPDOWN: ramais, ligações externas e interfones",
+  "start_url": "/webphone",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#050816",
+  "theme_color": "#1b0688",
+  "icons": [
+    { "src": "/static/brand/app-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "/static/brand/app-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" }
+  ]
+}

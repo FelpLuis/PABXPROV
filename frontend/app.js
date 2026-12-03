@@ -14,6 +14,7 @@ const esc = (v) => String(v ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "
 const isSuper = () => state.user?.role === "superadmin";
 const isAdmin = () => ["superadmin", "admin"].includes(state.user?.role);
 const isSupervisor = () => ["superadmin", "admin", "supervisor"].includes(state.user?.role);
+const WP_ONLY = location.pathname.replace(/\/$/, "") === "/webphone"; // webphone em janela própria / app
 const ic = (name, cls = "") => `<svg class="icon ${cls}" aria-hidden="true"><use href="#i-${name}"/></svg>`;
 const ROLE_LABEL = { superadmin: "Revendedor", admin: "Administrador", supervisor: "Supervisor", agent: "Agente" };
 
@@ -1155,7 +1156,7 @@ function closeTour(id) {
 function offerTour(id, force = false) {
   const steps = (TOURS[id] || []).filter(([sel]) => isVisible(document.querySelector(sel)));
   if (!steps.length || (!force && localStorage.getItem(tourKey(id)))) return;
-  if (!force && window.WP && WP.session) return; // não interrompe ligação em andamento
+  if (WP_ONLY || (!force && window.WP && WP.session)) return; // não interrompe ligação em andamento
   closeTour();
   const label = MENU.find((m) => m.id === id)?.label || "esta página";
   state.tour = { id, steps, i: -1 };
@@ -1395,6 +1396,12 @@ async function boot() {
   $("#user-name").textContent = state.user.name;
   $("#user-role").textContent = ROLE_LABEL[state.user.role] || state.user.role;
   $("#avatar").textContent = state.user.name.split(/\s+/).map((p) => p[0]).slice(0, 2).join("").toUpperCase();
+  if (WP_ONLY) {
+    document.body.classList.add("wp-only");
+    document.title = `Webphone · ${state.branding.company_name}`;
+    if (window.wpStart) wpStart();
+    return;
+  }
   await guard(loadTenants);
   render();
   if (window.wpStart) wpStart(); // na 1ª carga o webphone.js ainda não carregou; ele mesmo inicia
@@ -1428,3 +1435,6 @@ setTheme(document.documentElement.getAttribute("data-theme") || "dark");
 applyBranding(state.branding);
 loadBranding();
 boot();
+
+// app instalável (PWA); com certificado autoassinado o navegador recusa o service worker e segue como site
+if ("serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js").catch(() => {});

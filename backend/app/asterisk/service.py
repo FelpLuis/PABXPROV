@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import logging
+import time
 from datetime import datetime
 from zoneinfo import ZoneInfo
 
@@ -100,8 +101,31 @@ def store_cdr(event: dict) -> CallRecord:
         return rec
 
 
+# Teclas digitadas em cada chamada (linkedid), desde a URA, para o webphone de quem atende.
+# shortcut: fica em memória (perde-se ao reiniciar a API e não é compartilhado entre processos); usar Redis/banco se escalar
+CALL_DIGITS: dict[str, dict] = {}
+DIGITS_TTL = 2 * 3600
+
+
+def record_dtmf(event: dict) -> None:
+    """Guarda as teclas recebidas pelo Asterisk vindas de quem está na linha."""
+    channel = event.get("Channel", "")
+    if event.get("Direction") != "Received" or not channel.startswith("PJSIP/") or not event.get("Digit"):
+        return
+    now = time.time()
+    if len(CALL_DIGITS) > 5000 or (CALL_DIGITS and now - min(e["t"] for e in CALL_DIGITS.values()) > DIGITS_TTL):
+        for k in [k for k, e in CALL_DIGITS.items() if now - e["t"] > DIGITS_TTL]:
+            CALL_DIGITS.pop(k, None)
+    lid = event.get("Linkedid") or event.get("Uniqueid", "")
+    entry = CALL_DIGITS.setdefault(lid, {"tenant": event.get("AccountCode", ""), "items": [], "t": now})
+    entry["t"] = now
+    entry["items"].append({"digit": event["Digit"], "channel": channel, "at": now})
+
+
 def register_handlers(ami: AMIClient) -> None:
     import asyncio
+
+    ami.on_event("DTMFEnd", record_dtmf)
 
     async def on_cdr(event: dict) -> None:
         await asyncio.to_thread(store_cdr, event)

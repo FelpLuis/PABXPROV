@@ -9,14 +9,19 @@ function wpStatus(text, cls = "") {
   el.textContent = text;
   el.className = "badge " + cls;
   wp$("wp-fab").classList.toggle("online", cls === "ok");
+  wp$("wp-fab").classList.toggle("away", cls === "away");
 }
 
 function wpIntercom(number) {
   return (WP.cfg?.intercoms || []).find((i) => i.number === number);
 }
 
+// Uma só instância registrada por navegador: a janela/app /webphone tem prioridade sobre o botão do painel
+const WP_CHANNEL = window.BroadcastChannel ? new BroadcastChannel("pabx-webphone") : null;
+
 async function wpStart() {
   if (WP.ua || WP.starting || !state.token || !window.JsSIP) return;
+  if (!WP_ONLY && WP.standaloneOpen) return wpStatus("Em outra janela", "away");
   WP.starting = true;
   wp$("wp-fab").classList.remove("hidden");
   try {
@@ -43,23 +48,24 @@ async function wpStart() {
   WP.ua.on("unregistered", () => wpStatus("Offline", "bad"));
   WP.ua.on("disconnected", () => wpStatus("Sem conexão", "bad"));
   WP.ua.on("registrationFailed", (e) => wpStatus(`Falha: ${e.cause}`, "bad"));
-  WP.ua.on("newRTCSession", ({ session, originator }) => {
+  WP.ua.on("newRTCSession", ({ session, originator, request }) => {
     if (WP.session) { // já em ligação: recusa a segunda
       if (originator === "remote") session.terminate({ status_code: 486, reason_phrase: "Busy Here" });
       return;
     }
-    wpAttach(session, originator === "remote");
+    wpAttach(session, originator === "remote", request);
   });
   WP.ua.start();
   WP.starting = false;
+  if (WP_ONLY && WP_CHANNEL) WP_CHANNEL.postMessage("standalone-on");
 }
 
 function wpStop() {
   if (WP.session) try { WP.session.terminate(); } catch { /* já encerrada */ }
-  if (WP.ua) WP.ua.stop();
+  if (WP.ua) { WP.ua.removeAllListeners(); WP.ua.stop(); } // sem eventos tardios sobrescrevendo o status
   WP.ua = null; WP.cfg = null;
   wp$("wp-fab").classList.add("hidden");
-  wp$("wp").classList.add("hidden");
+  if (!WP_ONLY) wp$("wp").classList.add("hidden");
 }
 
 function wpBindMedia(pc) {
@@ -74,8 +80,18 @@ function wpBindMedia(pc) {
   });
 }
 
-function wpAttach(session, incoming) {
+function wpAttach(session, incoming, request) {
   WP.session = session; WP.muted = false; WP.held = false;
+  // teclas que quem ligou digitou desde a URA (e ao vivo durante a chamada)
+  const lid = incoming && request ? request.getHeader("X-PABX-Linkedid") : "";
+  const showDigits = async () => {
+    try {
+      const { digits } = await api("GET", `/webphone/digits/${encodeURIComponent(lid)}`, undefined, { tenant: false });
+      wp$("wp-digits").classList.toggle("hidden", !digits.length);
+      wp$("wp-digits").innerHTML = digits.length ? `${ic("key", "sm")}Digitou: ${digits.map((d) => `<kbd>${esc(d)}</kbd>`).join("")}` : "";
+    } catch { /* sem dígitos */ }
+  };
+  if (lid) { showDigits(); WP.digitsTimer = setInterval(showDigits, 1500); }
   const remote = session.remote_identity;
   const number = remote.uri.user;
   const icm = wpIntercom(number);
@@ -101,6 +117,8 @@ function wpAttach(session, incoming) {
   const end = (e) => {
     wpRing(false);
     clearInterval(WP.timer);
+    clearInterval(WP.digitsTimer);
+    setTimeout(wpHistory, 1500); // o registro (CDR) chega logo após desligar
     const why = e?.cause && !["Terminated", "Canceled"].includes(e.cause) ? ` (${e.cause})` : "";
     wpState(`Encerrada${why}`);
     WP.session = null;
@@ -112,6 +130,7 @@ function wpAttach(session, incoming) {
       wp$("wp-door").classList.add("hidden");
       wp$("wp-answer").classList.add("hidden");
       wp$("wp-peer").innerHTML = "";
+      wp$("wp-digits").classList.add("hidden");
       wpState("");
     }, 1800);
   };
@@ -162,11 +181,48 @@ function wpKey(k) {
   else wp$("wp-number").value += k;
 }
 
+async function wpHistory() {
+  if (!WP.cfg) return;
+  let items = [];
+  try { items = await api("GET", "/webphone/history", undefined, { tenant: false }); } catch { return; }
+  wp$("wp-history").innerHTML = items.length ? items.map((h) => {
+    const kind = h.missed ? ["Perdida", "missed", "in"] : h.direction === "in" ? ["Recebida", "in", "in"] : ["Feita", "out", "out"];
+    const name = h.name && !h.name.includes(h.number) ? h.name : h.name.replace(/"/g, "").split("<")[0].trim();
+    return `<button class="wp-hist ${kind[1]}" data-wpdial="${esc(h.number)}" title="Ligar para ${esc(h.number)}">
+      <span class="wp-hist-ic">${ic(kind[2], "sm")}</span>
+      <span class="wp-hist-main"><b>${esc(name && name !== h.number ? name : h.number)}</b><small>${kind[0]} · ${esc(h.start ? new Date(h.start).toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }) : "")}</small></span>
+      <span class="wp-hist-dur">${h.billsec ? fmtDur(h.billsec) : ""}</span></button>`;
+  }).join("") : '<p class="muted" style="text-align:center">Nenhuma ligação ainda.</p>';
+}
+
+function wpTab(tab) {
+  document.querySelectorAll("[data-wptab]").forEach((b) => b.classList.toggle("on", b.dataset.wptab === tab));
+  wp$("wp-history").classList.toggle("hidden", tab !== "history");
+  wp$("wp-keys").classList.toggle("hidden", tab === "history");
+  if (tab === "history") wpHistory();
+}
+
 function wpInit() {
+  if (WP_ONLY) wp$("wp").classList.remove("hidden");
+  document.querySelectorAll("[data-wptab]").forEach((b) => (b.onclick = () => wpTab(b.dataset.wptab)));
+  wp$("wp-popout").onclick = () => {
+    const w = window.open("/webphone", "updown-webphone", "width=420,height=780");
+    if (w) w.focus();
+  };
+  if (WP_CHANNEL) {
+    WP_CHANNEL.onmessage = ({ data }) => {
+      if (WP_ONLY) { if (data === "who") WP_CHANNEL.postMessage("standalone-on"); return; }
+      if (data === "standalone-on" && !WP.standaloneOpen) { WP.standaloneOpen = true; wpStop(); wp$("wp-fab").classList.remove("hidden"); wpStatus("Em outra janela", "away"); }
+      if (data === "standalone-off") { WP.standaloneOpen = false; wpStart(); }
+    };
+    if (WP_ONLY) addEventListener("pagehide", () => WP_CHANNEL.postMessage("standalone-off"));
+    else WP_CHANNEL.postMessage("who");
+  }
   const keys = ["1", "2", "3", "4", "5", "6", "7", "8", "9", "*", "0", "#"];
   wp$("wp-keys").innerHTML = keys.map((k) => `<button class="wp-key" data-key="${k}">${k}</button>`).join("");
   wp$("wp-keys").onclick = (e) => { const k = e.target.closest("[data-key]"); if (k) wpKey(k.dataset.key); };
   wp$("wp-fab").onclick = () => {
+    if (WP.standaloneOpen) return window.open("/webphone", "updown-webphone", "width=420,height=780")?.focus();
     wp$("wp").classList.toggle("hidden");
     if (WP.error) toast(WP.error, true);
   };

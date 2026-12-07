@@ -14,7 +14,7 @@ Icon "build\icon.ico"
 UninstallIcon "build\icon.ico"
 VIProductVersion "${VERSION}.0"
 VIAddVersionKey "ProductName" "${APP}"
-VIAddVersionKey "CompanyName" "UPDOWN Internet"
+VIAddVersionKey "CompanyName" "UPDOWN INTERNET"
 VIAddVersionKey "FileDescription" "Instalador do ${APP}"
 VIAddVersionKey "FileVersion" "${VERSION}"
 VIAddVersionKey "ProductVersion" "${VERSION}"
@@ -27,6 +27,7 @@ UninstPage instfiles
 Section "Instalar"
   ; fecha o app se estiver aberto (atualização)
   nsExec::Exec 'taskkill /F /IM "${EXE}"'
+  Sleep 2000 ; espera o Windows liberar os arquivos, senão a cópia falha e fica a versão antiga
   SetOutPath "$INSTDIR"
   File /r "dist\UPDOWN Webphone-win32-x64\*.*"
   WriteUninstaller "$INSTDIR\Desinstalar.exe"
@@ -34,7 +35,7 @@ Section "Instalar"
   CreateShortCut "$DESKTOP\${APP}.lnk" "$INSTDIR\${EXE}"
   WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\UPDOWNWebphone" "DisplayName" "${APP}"
   WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\UPDOWNWebphone" "DisplayVersion" "${VERSION}"
-  WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\UPDOWNWebphone" "Publisher" "UPDOWN Internet"
+  WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\UPDOWNWebphone" "Publisher" "UPDOWN INTERNET"
   WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\UPDOWNWebphone" "DisplayIcon" "$INSTDIR\${EXE}"
   WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\UPDOWNWebphone" "UninstallString" '"$INSTDIR\Desinstalar.exe"'
   WriteRegDWORD HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\UPDOWNWebphone" "NoModify" 1

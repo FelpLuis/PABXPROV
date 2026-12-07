@@ -419,3 +419,8 @@ def test_live_snapshot_shares_ami_lists(client, admin, tenant, monkeypatch):
     assert snaps[0]["endpoints"] == [{"type": "ramal", "name": "1001", "endpoint": "acme_1001", "state": "NOT_INUSE"}]  # só a própria empresa
     r = client.get("/api/dashboard", headers=admin)
     assert r.status_code == 200 and "today" in r.json() and "live" in r.json()
+
+
+def test_static_revalidated(client):
+    assert client.get("/static/styles.css").headers["cache-control"] == "no-cache"
+    assert client.get("/webphone").headers["cache-control"] == "no-cache"

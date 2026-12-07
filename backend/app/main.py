@@ -87,7 +87,11 @@ async def restrict_by_ip(request: Request, call_next):
     if not ip_allowed(host):
         log.warning("Acesso ao painel bloqueado para %s", host)
         return PlainTextResponse("Acesso não autorizado a partir deste endereço IP.", status_code=403)
-    return await call_next(request)
+    response = await call_next(request)
+    if not request.url.path.startswith(("/api/", "/downloads/")):
+        # páginas e /static sempre revalidadas (ETag → 304): após atualizar, o navegador não mistura HTML novo com CSS/JS antigo
+        response.headers.setdefault("Cache-Control", "no-cache")
+    return response
 
 
 for r in (

@@ -356,7 +356,7 @@ function wpSaveSettings(ev) {
   const acc = { mode: v("mode") };
   if (acc.mode === "custom") {
     Object.assign(acc, { ws: v("ws"), domain: v("domain"), user: v("user"), authUser: v("authUser"), password: f.elements.password.value, display: v("display"), ice: v("ice"), dtmf: v("dtmf") });
-    if (!/^wss?:\/\/.+/i.test(acc.ws)) return toast("Informe o servidor WebSocket (wss://…)", true);
+    if (!/^wss?:\/\/.+/i.test(acc.ws)) return toast("Webphone só conecta por WebSocket (wss://…). Se o PABX não tiver, cadastre-o como tronco no PABX UPDOWN.", true);
     if (!acc.user) return toast("Informe o usuário SIP", true);
   }
   localStorage.setItem(WP_ACC_KEY, JSON.stringify(acc));

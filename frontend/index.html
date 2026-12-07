@@ -125,7 +125,7 @@
         <form id="wp-settings" class="wp-settings hidden" autocomplete="off">
           <label>Conta<select name="mode"><option value="updown">PABX UPDOWN (automático)</option><option value="custom">Conta SIP de outro PABX</option></select></label>
           <div class="wp-custom">
-            <label>Servidor WebSocket<input name="ws" placeholder="wss://pabx.exemplo.com:8089/ws"></label>
+            <label>Servidor WebSocket <span class="help">(o PABX precisa ter SIP por WebSocket; sem isso, use-o como tronco no PABX UPDOWN)</span><input name="ws" placeholder="wss://pabx.exemplo.com:8089/ws"></label>
             <label>Domínio SIP<input name="domain" placeholder="pabx.exemplo.com"></label>
             <div class="wp-2"><label>Usuário<input name="user" placeholder="1001"></label><label>Usuário de autenticação<input name="authUser" placeholder="(igual ao usuário)"></label></div>
             <div class="wp-2"><label>Senha<input name="password" type="password"></label><label>Nome de exibição<input name="display"></label></div>

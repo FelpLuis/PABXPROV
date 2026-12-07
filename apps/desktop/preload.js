@@ -3,7 +3,9 @@ const { contextBridge, ipcRenderer } = require("electron");
 contextBridge.exposeInMainWorld("PabxNative", {
   incoming: (who) => ipcRenderer.send("incoming", String(who || "")),
   ended: () => ipcRenderer.send("ended"),
-  glass: process.argv.includes("--pabx-glass"), // janela com vidro do Windows 11
+  frameless: true, // janela sem moldura: a página desenha minimizar/fechar
+  minimize: () => ipcRenderer.send("win", "min"),
+  close: () => ipcRenderer.send("win", "close"),
 });
 contextBridge.exposeInMainWorld("PabxSetup", {
   save: (server) => ipcRenderer.invoke("save-server", server),

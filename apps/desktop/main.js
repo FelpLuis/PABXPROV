@@ -49,18 +49,13 @@ function serveLocal(request) {
 
 function createWindow() {
   const bounds = loadConfig().bounds || {};
-  // vidro nativo (acrylic) só no Windows 11 22H2+; nos demais a janela fica com fundo sólido
-  const glass = process.platform === "win32" && Number(require("os").release().split(".")[2]) >= 22621;
   win = new BrowserWindow({
-    width: bounds.width || 380, height: bounds.height || 720, x: bounds.x, y: bounds.y,
-    minWidth: 320, minHeight: 540, title: "UPDOWN Webphone", icon: ICON,
-    maximizable: false, fullscreenable: false,
-    // sem a barra do Windows: o topo do app é a barra (arrastável), com os botões minimizar/fechar do sistema
-    titleBarStyle: "hidden", titleBarOverlay: { color: "#1b0688", symbolColor: "#ffffff", height: 44 },
-    backgroundColor: glass ? "#00000000" : "#050816", autoHideMenuBar: true,
-    ...(glass ? { backgroundMaterial: "acrylic" } : {}),
+    width: 380, height: 740, x: bounds.x, y: bounds.y, title: "UPDOWN Webphone", icon: ICON,
+    // formato de celular: sem moldura nem barra do Windows; cantos arredondados e botões desenhados pela página
+    frame: false, transparent: true, backgroundColor: "#00000000", hasShadow: true,
+    resizable: false, maximizable: false, fullscreenable: false, autoHideMenuBar: true,
     webPreferences: { preload: path.join(__dirname, "preload.js"), contextIsolation: true, nodeIntegration: false, backgroundThrottling: false,
-      autoplayPolicy: "no-user-gesture-required", additionalArguments: glass ? ["--pabx-glass"] : [] }, // toque de chamada recebida mesmo sem clique (janela na bandeja)
+      autoplayPolicy: "no-user-gesture-required", }, // toque de chamada recebida mesmo sem clique (janela na bandeja)
   });
   win.setMenu(null);
   // fechar a janela só esconde: o webphone continua registrado para receber ligações
@@ -75,6 +70,8 @@ function createWindow() {
   win.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
   openWebphone();
 }
+
+ipcMain.on("win", (_e, action) => { if (action === "min") win.minimize(); else win.close(); }); // fechar = esconder na bandeja
 
 function createTray() {
   tray = new Tray(nativeImage.createFromPath(ICON).resize({ width: 16, height: 16 }));

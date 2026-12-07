@@ -5,6 +5,7 @@
   "start_url": "/webphone",
   "scope": "/",
   "display": "standalone",
+  "display_override": ["window-controls-overlay", "standalone"],
   "background_color": "#050816",
   "theme_color": "#1b0688",
   "icons": [

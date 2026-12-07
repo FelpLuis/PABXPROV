@@ -7,3 +7,5 @@ document.getElementById("f").onsubmit = async (e) => {
   try { await window.PabxSetup.save(document.getElementById("server").value); }
   catch (x) { document.getElementById("err").textContent = "Endereço inválido"; }
 };
+document.getElementById("min").onclick = () => window.PabxNative.minimize();
+document.getElementById("close").onclick = () => window.PabxNative.close();

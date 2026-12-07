@@ -58,6 +58,9 @@ public class MainActivity extends Activity {
         super.onCreate(saved);
         prefs = getSharedPreferences(PREFS, MODE_PRIVATE);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED | WindowManager.LayoutParams.FLAG_TURN_SCREEN_ON);
+        // barras do sistema na cor do app (não parece um navegador)
+        getWindow().setStatusBarColor(Color.parseColor("#1b0688"));
+        getWindow().setNavigationBarColor(Color.parseColor("#050816"));
         if (Build.VERSION.SDK_INT >= 33) requestPermissions(new String[]{MEDIA[0], MEDIA[1], POST_NOTIFICATIONS}, 1);
         else if (Build.VERSION.SDK_INT >= 23 && !hasMedia()) requestPermissions(MEDIA, 1);
         startService(new Intent(this, KeepAliveService.class));
@@ -165,6 +168,13 @@ public class MainActivity extends Activity {
         s.setJavaScriptEnabled(true);
         s.setDomStorageEnabled(true);
         s.setMediaPlaybackRequiresUserGesture(false);
+        s.setSupportZoom(false);
+        s.setBuiltInZoomControls(false);
+        s.setTextZoom(100); // fonte grande do sistema não quebra o teclado
+        web.setOverScrollMode(WebView.OVER_SCROLL_NEVER);
+        web.setVerticalScrollBarEnabled(false);
+        web.setHorizontalScrollBarEnabled(false);
+        web.setHapticFeedbackEnabled(true);
         s.setUserAgentString(s.getUserAgentString() + " UPDOWNWebphoneAndroid/1.0");
         web.addJavascriptInterface(new Bridge(), "PabxNative");
         web.setWebChromeClient(new WebChromeClient() {

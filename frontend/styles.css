@@ -597,3 +597,164 @@ body.wp-only .wp { width: min(320px, 100%); }
 body.wp-only main { padding: 10px; gap: 10px; }
 body.wp-only .wp-brand img { max-height: 40px; }
 @media (max-width: 720px) { .wp { width: auto; } }
+
+/* =============================================================================
+   Webphone como aplicativo (/webphone, app Windows e Android) — mobile first
+   ============================================================================= */
+.wp-del { width: 34px; flex-shrink: 0; border: 0; border-radius: 10px; background: none; color: var(--muted); cursor: pointer; display: grid; place-items: center; }
+.wp-del:hover { color: var(--text); background: var(--brand-soft); }
+.wp-call-big, #wp-kp, .wp-avatar, .wp-tabs span { display: none; }
+
+html.wp-app, html.wp-app body { height: 100%; overflow: hidden; overscroll-behavior: none; }
+html.wp-app body { -webkit-tap-highlight-color: transparent; user-select: none; -webkit-user-select: none; }
+html.wp-app :is(input, select, textarea) { user-select: text; -webkit-user-select: text; }
+html.wp-app .bg-fx { opacity: .55; }
+/* login dentro do app: só o formulário, ocupando a tela */
+html.wp-app .login-hero { display: none; }
+html.wp-app .login { grid-template-columns: 1fr; min-height: 100dvh; padding: max(env(titlebar-area-height, 0px), env(safe-area-inset-top)) 0 env(safe-area-inset-bottom); }
+
+html.wp-app body.wp-only main { display: block; height: 100dvh; padding: 0; margin: 0; }
+html.wp-app body.wp-only .wp-brand { display: none; }
+html.wp-app body.wp-only .wp {
+  position: fixed; inset: 0; width: auto; height: 100dvh; max-height: none; padding: 0; border: 0; border-radius: 0; box-shadow: none;
+  display: flex; flex-direction: column; overflow: hidden;
+  background: radial-gradient(120% 60% at 50% 0, color-mix(in oklab, var(--brand) 22%, transparent), transparent 70%), color-mix(in oklab, var(--bg) 88%, transparent);
+  backdrop-filter: blur(18px);
+}
+html.wp-app .wp::before { display: none; }
+html.wp-app .wp > * { flex-shrink: 0; }
+
+/* barra superior: cor da marca, arrastável no Windows (botões da janela ficam à direita, desenhados pelo sistema) */
+html.wp-app .wp-head {
+  margin: 0; gap: 10px; color: #fff; -webkit-app-region: drag; app-region: drag;
+  min-height: max(44px, env(titlebar-area-height, 0px));
+  padding: env(safe-area-inset-top) calc(100vw - env(titlebar-area-x, 0px) - env(titlebar-area-width, 100vw) + 14px) 0 16px;
+  background: linear-gradient(120deg, #1b0688, var(--brand) 70%, color-mix(in oklab, var(--accent) 60%, var(--brand)));
+}
+html.wp-app .wp-head button { -webkit-app-region: no-drag; app-region: no-drag; color: #fff; }
+html.wp-app .wp-head-text b { font-size: 14px; }
+html.wp-app .wp-head-text span { color: rgba(255, 255, 255, .78); }
+html.wp-app .wp-dot { box-shadow: 0 0 0 2px rgba(255, 255, 255, .5); }
+
+/* atalhos dos interfones */
+html.wp-app .wp-intercoms { order: 1; justify-content: center; margin: 10px 14px 0; }
+
+/* visor do número */
+html.wp-app .wp-dial { order: 2; margin: auto 0 0; padding: 14px 18px 6px; align-items: center; }
+html.wp-app .wp-dial input { text-align: center; font-size: clamp(26px, 9vw, 36px); font-weight: 300; letter-spacing: .06em; border: 0; background: none; box-shadow: none; padding: 4px 0 4px 34px; color: var(--text); }
+html.wp-app .wp-dial input::placeholder { font-size: 16px; letter-spacing: 0; font-weight: 400; }
+html.wp-app #wp-call { display: none; }
+html.wp-app .wp-del { width: 34px; height: 34px; }
+
+/* teclado redondo */
+html.wp-app .wp-keys { order: 3; grid-template-columns: repeat(3, auto); justify-content: center; gap: clamp(10px, 3.2vh, 18px) clamp(18px, 7vw, 30px); margin: 6px 0 0; padding: 0 16px; }
+html.wp-app .wp-key { width: clamp(62px, 19vw, 76px); height: clamp(62px, 19vw, 76px); border-radius: 50%; font-size: clamp(24px, 7vw, 30px); font-weight: 400;
+  background: color-mix(in oklab, var(--surface-2) 65%, transparent); border-color: color-mix(in oklab, var(--glass-border) 70%, transparent); }
+html.wp-app .wp-key small { font-size: 9.5px; }
+html.wp-app .wp-key:active { background: var(--brand-soft); transform: scale(.94); }
+html.wp-app .wp-call-big { order: 4; display: grid; place-items: center; width: 70px; height: 70px; margin: clamp(12px, 3vh, 22px) auto auto; border: 0; border-radius: 50%; cursor: pointer; color: #fff;
+  background: linear-gradient(135deg, #16a34a, #22c55e); box-shadow: 0 12px 26px -12px #22c55e; transition: transform .1s; }
+html.wp-app .wp-call-big:active { transform: scale(.93); }
+
+/* Recentes / Ajustes ocupam o meio */
+html.wp-app :is(.wp-history, .wp-settings) { order: 3; flex: 1 1 auto; flex-shrink: 1; max-height: none; min-height: 0; overflow: auto; margin: 10px 0 0; padding: 0 14px 12px; }
+html.wp-app .wp:is([data-tab="history"], [data-tab="settings"]) :is(.wp-dial, .wp-intercoms, .wp-call-big) { display: none; }
+html.wp-app .wp-hist { padding: 10px 8px; border-bottom: 1px solid color-mix(in oklab, var(--glass-border) 60%, transparent); border-radius: 0; }
+html.wp-app .wp-hist-ic { width: 38px; height: 38px; }
+html.wp-app .wp-settings :is(input, select) { padding: 10px; font-size: 15px; }
+html.wp-app .wp-settings label { font-size: 12.5px; }
+html.wp-app .wp-apps { order: 5; margin: 6px 0; }
+
+/* barra de abas embaixo, como app de telefone */
+html.wp-app .wp-tabs { order: 9; margin: 8px 0 0; padding: 6px 10px calc(6px + env(safe-area-inset-bottom)); border-radius: 0; border: 0;
+  border-top: 1px solid var(--glass-border); background: color-mix(in oklab, var(--surface) 80%, transparent); gap: 0; }
+html.wp-app .wp-tabs button { display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 6px 0; font-size: 11px; background: none; box-shadow: none; color: var(--muted); }
+html.wp-app .wp-tabs button span { display: block; }
+html.wp-app .wp-tabs button.on { color: var(--accent); background: none; }
+
+/* tela de chamada */
+html.wp-app .wp.in-call :is(.wp-tabs, .wp-intercoms, .wp-apps, .wp-call-big, .wp-history, .wp-settings, .wp-keys, .wp-dial) { display: none; }
+html.wp-app .wp.in-call.kp :is(.wp-keys, .wp-dial) { display: grid; }
+html.wp-app .wp.in-call.kp .wp-dial { display: flex; margin: 8px 0 0; }
+html.wp-app .wp.in-call.kp :is(.wp-avatar, .wp-video) { display: none; }
+html.wp-app .wp-call-info { order: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; }
+html.wp-app .wp.in-call .wp-call-info { flex: 1 1 auto; padding: 18px 16px 8px; }
+html.wp-app .wp.in-call.kp .wp-call-info { flex: 0 0 auto; padding-top: 14px; }
+html.wp-app .wp.in-call:has(.wp-video:not(.hidden)) .wp-call-info { flex: 0 0 auto; }
+html.wp-app .wp.in-call .wp-avatar { display: grid; place-items: center; width: 104px; height: 104px; margin-bottom: 14px; border-radius: 50%; color: #fff; font-size: 38px; font-weight: 600;
+  background: linear-gradient(135deg, var(--brand), var(--accent)); box-shadow: 0 0 0 8px color-mix(in oklab, var(--brand) 18%, transparent), 0 20px 40px -18px var(--brand); }
+html.wp-app .wp.in-call .wp-avatar .icon { width: 44px; height: 44px; }
+html.wp-app .wp.in-call:has(#wp-answer:not(.hidden)) .wp-avatar { animation: pulse 1.4s infinite; }
+html.wp-app .wp.in-call:has(.wp-video:not(.hidden)) .wp-avatar { display: none; }
+html.wp-app .wp-peer b { font-size: 24px; font-weight: 600; }
+html.wp-app .wp-peer span { font-size: 14px; }
+html.wp-app .wp-state { font-size: 14px; margin-top: 4px; }
+html.wp-app .wp-video { order: 1; flex: 1 1 auto; min-height: 0; width: 100%; aspect-ratio: auto; margin: 0; border-radius: 0; object-fit: contain; box-shadow: none; }
+html.wp-app .wp-incall { order: 6; gap: 14px; margin: 0; padding: 14px 20px calc(22px + env(safe-area-inset-bottom)); }
+html.wp-app .wp-incall .wp-btn { padding: 14px; font-size: 15px; border-radius: 16px; }
+html.wp-app .wp-round { display: grid; grid-template-columns: repeat(4, auto); justify-content: center; gap: 18px 22px; }
+html.wp-app #wp-kp { display: grid; }
+html.wp-app .wp-rbtn { position: relative; width: 60px; height: 60px; margin-bottom: 18px; }
+html.wp-app .wp-rbtn .icon { width: 22px; height: 22px; }
+html.wp-app .wp-rbtn::after { content: attr(aria-label); position: absolute; top: calc(100% + 5px); left: 50%; transform: translateX(-50%); font-size: 11px; color: var(--muted); white-space: nowrap; }
+html.wp-app .wp.kp #wp-kp { background: var(--brand-soft); color: var(--accent); }
+html.wp-app .wp-rbtn.hangup { grid-column: 1 / -1; justify-self: center; width: 70px; height: 70px; margin: 0; box-shadow: 0 12px 26px -12px var(--crit); }
+html.wp-app .wp-rbtn.hangup::after { content: none; }
+html.wp-app .wp.in-call:has(#wp-answer:not(.hidden)) .wp-round > :not(.hangup) { display: none; }
+html.wp-app .wp-digits { margin-top: 10px; }
+
+/* janela larga (computador): mantém o telefone centralizado */
+@media (min-width: 560px) {
+  html.wp-app body.wp-only .wp > :not(.wp-head, .wp-video) { width: 100%; max-width: 420px; margin-left: auto; margin-right: auto; }
+  html.wp-app .wp-tabs { border-radius: 16px 16px 0 0; border-left: 1px solid var(--glass-border); border-right: 1px solid var(--glass-border); }
+}
+/* janela baixa: teclado mais compacto */
+@media (max-height: 620px) {
+  html.wp-app .wp-key { width: 54px; height: 54px; font-size: 22px; }
+  html.wp-app .wp-keys { gap: 8px 22px; }
+  html.wp-app .wp-call-big { width: 58px; height: 58px; margin-top: 10px; }
+}
+html.wp-app .wp.kp :is(#wp-door, .wp-round > :not(#wp-kp, .hangup)) { display: none; }
+html.wp-app .wp.kp .wp-round { grid-template-columns: auto auto; align-items: start; }
+html.wp-app .wp.kp .wp-rbtn.hangup { grid-column: auto; }
+html.wp-app .wp.kp .wp-incall { padding-top: 10px; }
+html.wp-app .wp-rbtn.hangup { background: #e5484d; }
+html.wp-app .wp-settings .btn { padding: 12px; font-size: 15px; }
+html.wp-app ::-webkit-scrollbar { width: 6px; height: 6px; }
+html.wp-app ::-webkit-scrollbar-thumb { background: color-mix(in oklab, var(--muted) 40%, transparent); border-radius: 6px; }
+html.wp-app ::-webkit-scrollbar-track { background: transparent; }
+
+/* ---- refinamentos de app: vidro, profundidade e movimento ---- */
+html.wp-app .wp-key {
+  backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px);
+  background: linear-gradient(160deg, color-mix(in oklab, var(--surface-2) 75%, transparent), color-mix(in oklab, var(--surface) 45%, transparent));
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .08), 0 6px 16px -10px rgba(0, 0, 0, .6);
+  transition: background .12s, transform .08s, box-shadow .12s;
+}
+html.wp-app .wp-key:hover { box-shadow: inset 0 1px 0 rgba(255, 255, 255, .1), 0 0 0 1px color-mix(in oklab, var(--accent) 45%, transparent), 0 0 22px -8px var(--accent); }
+html.wp-app .wp-key:active { background: color-mix(in oklab, var(--accent) 28%, transparent); }
+html.wp-app .wp-rbtn { backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); box-shadow: inset 0 1px 0 rgba(255, 255, 255, .08); }
+html.wp-app .wp-rbtn.on { background: color-mix(in oklab, var(--accent) 30%, transparent); color: #fff; }
+html.wp-app .wp-tabs, html.wp-app .wp-settings .wp-custom { backdrop-filter: blur(16px); -webkit-backdrop-filter: blur(16px); }
+html.wp-app .wp-tabs button.on .icon { filter: drop-shadow(0 0 6px var(--accent)); }
+html.wp-app .wp-head { box-shadow: 0 8px 24px -14px rgba(0, 0, 0, .7); }
+
+/* chamada recebida: ondas saindo do avatar */
+html.wp-app .wp-avatar { position: relative; }
+html.wp-app .wp.in-call:has(#wp-answer:not(.hidden)) .wp-avatar { animation: none; }
+html.wp-app .wp.in-call:has(#wp-answer:not(.hidden)) .wp-avatar::before,
+html.wp-app .wp.in-call:has(#wp-answer:not(.hidden)) .wp-avatar::after {
+  content: ""; position: absolute; inset: 0; border-radius: 50%; border: 2px solid var(--accent); animation: wp-wave 2s ease-out infinite; pointer-events: none;
+}
+html.wp-app .wp.in-call:has(#wp-answer:not(.hidden)) .wp-avatar::after { animation-delay: 1s; }
+@keyframes wp-wave { from { transform: scale(1); opacity: .7; } to { transform: scale(1.9); opacity: 0; } }
+html.wp-app #wp-answer { box-shadow: 0 12px 28px -12px #22c55e; }
+html.wp-app #wp-door { box-shadow: 0 12px 28px -14px var(--accent); }
+html.wp-app .wp-state.live { font-variant-numeric: tabular-nums; }
+@media (prefers-reduced-motion: reduce) { html.wp-app .wp-avatar::before, html.wp-app .wp-avatar::after { animation: none !important; } }
+
+/* Windows 11: vidro nativo (acrylic) atrás do app */
+html.wp-glass, html.wp-glass body, html.wp-glass main { background: transparent !important; }
+html.wp-glass .bg-fx { display: none; }
+html.wp-glass body.wp-only .wp { background: linear-gradient(180deg, color-mix(in oklab, var(--brand) 16%, transparent), transparent 45%), color-mix(in oklab, var(--bg) 42%, transparent); backdrop-filter: none; }
+html.wp-glass .login { background: color-mix(in oklab, var(--bg) 40%, transparent); }

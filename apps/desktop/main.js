@@ -48,15 +48,26 @@ function serveLocal(request) {
 }
 
 function createWindow() {
+  const bounds = loadConfig().bounds || {};
+  // vidro nativo (acrylic) só no Windows 11 22H2+; nos demais a janela fica com fundo sólido
+  const glass = process.platform === "win32" && Number(require("os").release().split(".")[2]) >= 22621;
   win = new BrowserWindow({
-    width: 340, height: 640, minWidth: 300, minHeight: 520, title: "UPDOWN Webphone", icon: ICON,
-    backgroundColor: "#050816", autoHideMenuBar: true,
+    width: bounds.width || 380, height: bounds.height || 720, x: bounds.x, y: bounds.y,
+    minWidth: 320, minHeight: 540, title: "UPDOWN Webphone", icon: ICON,
+    maximizable: false, fullscreenable: false,
+    // sem a barra do Windows: o topo do app é a barra (arrastável), com os botões minimizar/fechar do sistema
+    titleBarStyle: "hidden", titleBarOverlay: { color: "#1b0688", symbolColor: "#ffffff", height: 44 },
+    backgroundColor: glass ? "#00000000" : "#050816", autoHideMenuBar: true,
+    ...(glass ? { backgroundMaterial: "acrylic" } : {}),
     webPreferences: { preload: path.join(__dirname, "preload.js"), contextIsolation: true, nodeIntegration: false, backgroundThrottling: false,
-      autoplayPolicy: "no-user-gesture-required" }, // toque de chamada recebida mesmo sem clique (janela na bandeja)
+      autoplayPolicy: "no-user-gesture-required", additionalArguments: glass ? ["--pabx-glass"] : [] }, // toque de chamada recebida mesmo sem clique (janela na bandeja)
   });
   win.setMenu(null);
   // fechar a janela só esconde: o webphone continua registrado para receber ligações
-  win.on("close", (e) => { if (!quitting) { e.preventDefault(); win.hide(); } });
+  win.on("close", (e) => {
+    saveConfig({ ...loadConfig(), bounds: win.getNormalBounds() }); // reabre no mesmo tamanho e lugar
+    if (!quitting) { e.preventDefault(); win.hide(); }
+  });
   win.webContents.on("did-fail-load", (_e, code, desc, url, isMain) => {
     if (isMain && code !== -3) win.loadFile(path.join(__dirname, "setup.html"), { query: { erro: `${desc} (${url})` } });
   });

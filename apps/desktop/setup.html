@@ -5,9 +5,10 @@
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'unsafe-inline'; script-src 'self'; img-src 'self'">
   <title>UPDOWN Webphone</title>
   <style>
-    body { margin: 0; min-height: 100vh; display: grid; place-items: center; font: 14px/1.5 system-ui, "Segoe UI", sans-serif; color: #e6eaf2;
+    * { box-sizing: border-box; }
+    body { margin: 0; min-height: 100vh; padding: 56px 16px 16px; overflow: auto; display: grid; place-items: center; font: 14px/1.5 system-ui, "Segoe UI", sans-serif; color: #e6eaf2;
       background: radial-gradient(600px 400px at 100% 0, #00bff255, transparent 60%), radial-gradient(500px 400px at 0 100%, #c16ffd44, transparent 60%), linear-gradient(160deg, #2100cf, #1b0688 60%, #050816); }
-    form { width: min(340px, 90vw); padding: 26px; border-radius: 18px; background: rgba(13, 19, 48, .82); border: 1px solid rgba(140, 160, 255, .2); box-shadow: 0 30px 60px -30px #000; }
+    form { width: min(340px, 100%); padding: 26px; border-radius: 18px; background: rgba(13, 19, 48, .82); border: 1px solid rgba(140, 160, 255, .2); box-shadow: 0 30px 60px -30px #000; }
     img { width: 72px; display: block; margin: 0 auto 10px; }
     h1 { font-size: 20px; text-align: center; margin: 0 0 4px; }
     p { color: #98a2b3; text-align: center; margin: 0 0 18px; font-size: 13px; }
@@ -15,10 +16,14 @@
     input { width: 100%; box-sizing: border-box; padding: 11px 12px; border-radius: 10px; border: 1px solid #31405e; background: #0b1220; color: #fff; font: inherit; }
     button { width: 100%; margin-top: 14px; padding: 12px; border: 0; border-radius: 10px; font: 600 15px inherit; color: #fff; cursor: pointer; background: linear-gradient(135deg, #2100cf, #7a3df0); }
     button.alt { background: transparent; border: 1px solid #31405e; font-weight: 500; font-size: 13px; margin-top: 10px; }
+    /* janela sem barra do Windows: faixa superior arrastável (botões do sistema à direita) */
+    .bar { position: fixed; top: 0; left: 0; right: 0; height: 44px; -webkit-app-region: drag; background: #1b0688; display: flex; align-items: center; padding-left: 14px; font-weight: 600; font-size: 13px; }
+    form { -webkit-app-region: no-drag; }
     .err { color: #f07172; font-size: 12.5px; margin-top: 10px; min-height: 1em; word-break: break-word; }
   </style>
 </head>
 <body>
+  <div class="bar">UPDOWN Webphone</div>
   <form id="f">
     <img src="icon.png" alt="">
     <h1>UPDOWN Webphone</h1>

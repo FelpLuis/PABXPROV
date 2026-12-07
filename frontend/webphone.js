@@ -148,6 +148,7 @@ function wpAttach(session, incoming, request) {
   const number = remote.uri.user;
   const icm = wpIntercom(number);
   const who = icm ? icm.name : (remote.display_name && remote.display_name !== number ? remote.display_name : "");
+  wp$("wp-avatar").innerHTML = icm ? ic("door", "lg") : esc((who || number).split(/\s+/).map((w) => w[0]).slice(0, 2).join("").toUpperCase());
   wp$("wp").classList.remove("hidden");
   wp$("wp").classList.add("in-call");
   wp$("wp-peer").innerHTML = `<b>${esc(who || number)}</b>${who ? `<span>${esc(number)}</span>` : ""}`;
@@ -195,7 +196,7 @@ function wpAttach(session, incoming, request) {
     WP.session = null;
     setTimeout(() => {
       if (WP.session) return;
-      wp$("wp").classList.remove("in-call");
+      wp$("wp").classList.remove("in-call", "kp");
       wp$("wp-video").classList.add("hidden");
       wp$("wp-video").srcObject = null;
       wp$("wp-door").classList.add("hidden");
@@ -290,6 +291,7 @@ function wpRing(on) { // toque de chamada recebida
 
 function wpKey(k) {
   if (DTMF_HZ[k]) wpBeep(DTMF_HZ[k], 0.12, 0.12); // tom de tecla, como no telefone
+  if (WP_ONLY && navigator.vibrate) navigator.vibrate(8); // toque leve no celular
   if (WP.session && WP.session.isEstablished()) WP.session.sendDTMF(k, { transportType: WP.cfg.dtmf });
   else wp$("wp-number").value += k;
 }
@@ -367,6 +369,7 @@ function wpSaveSettings(ev) {
 }
 
 function wpTab(tab) {
+  wp$("wp").dataset.tab = tab;
   document.querySelectorAll("[data-wptab]").forEach((b) => b.classList.toggle("on", b.dataset.wptab === tab));
   wp$("wp-history").classList.toggle("hidden", tab !== "history");
   wp$("wp-keys").classList.toggle("hidden", tab !== "keys");
@@ -377,6 +380,7 @@ function wpTab(tab) {
 
 function wpInit() {
   if (WP_ONLY) wp$("wp").classList.remove("hidden");
+  wp$("wp").dataset.tab = "keys";
   document.querySelectorAll("[data-wptab]").forEach((b) => (b.onclick = () => wpTab(b.dataset.wptab)));
   wp$("wp-settings").onsubmit = wpSaveSettings;
   wp$("wp-settings").elements.mode.onchange = (e) => wp$("wp-settings").classList.toggle("is-custom", e.target.value === "custom");
@@ -403,6 +407,18 @@ function wpInit() {
   };
   wp$("wp-close").onclick = () => wp$("wp").classList.add("hidden");
   wp$("wp-call").onclick = () => wpDial();
+  wp$("wp-call-big").onclick = () => wpDial();
+  wp$("wp-kp").onclick = () => wp$("wp").classList.toggle("kp");
+  const num = wp$("wp-number");
+  wp$("wp-del").onclick = () => { num.value = num.value.slice(0, -1); };
+  wp$("wp-del").ondblclick = () => { num.value = ""; };
+  // no app, digitar no teclado do computador funciona como no telefone
+  if (WP_ONLY) document.addEventListener("keydown", (e) => {
+    if (e.ctrlKey || e.altKey || e.metaKey || e.target.closest("input, select, textarea") || wp$("wp").dataset.tab !== "keys" && !WP.session) return;
+    if (/^[0-9*#]$/.test(e.key)) { e.preventDefault(); wpKey(e.key); }
+    else if (e.key === "Backspace" && !WP.session) wp$("wp-del").click();
+    else if (e.key === "Enter" && !WP.session) wpDial();
+  });
   wp$("wp-number").onkeydown = (e) => { if (e.key === "Enter") wpDial(); };
   wp$("wp-hangup").onclick = () => WP.session && WP.session.terminate();
   wp$("wp-answer").onclick = async () => {

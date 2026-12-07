@@ -22,8 +22,9 @@ const ROLE_LABEL = { superadmin: "Revendedor", admin: "Administrador", superviso
 
 // ---------------------------------------------------------------- identidade visual
 const BRAND_DEFAULT = {
-  company_name: "UPDOWN Internet", product_name: "PABX em Nuvem", tagline: "Telefonia em nuvem para o seu negócio",
-  primary_color: "#2100cf", accent_color: "#00bff2", sidebar_color: "#1b0688", logo: null, logo_dark: null, favicon: null,
+  company_name: "UPDOWN INTERNET", product_name: "PABX em Nuvem", tagline: "Telefonia em nuvem para o seu negócio",
+  primary_color: "#2100cf", accent_color: "#00bff2", sidebar_color: "#1b0688",
+  logo: "/static/brand/logo.png", logo_dark: "/static/brand/logo-dark.png", favicon: "/static/brand/favicon.png",
   support_phone: "", support_email: "", website: "",
 };
 state.branding = { ...BRAND_DEFAULT, ...(JSON.parse(localStorage.getItem("pabx_branding") || "null") || {}) };
@@ -613,13 +614,13 @@ pages.intercoms = async (el) => {
       { name: "auth_mode", label: "Conexão", type: "select", options: [["register", "Registro SIP (usuário e senha)"], ["ip", "Por IP fixo (sem registro)"]] },
       { name: "ip_address", label: "IP do porteiro (modo por IP)", placeholder: "192.168.0.50" },
       { name: "secret", label: "Senha SIP", help: "Vazio = gerar automaticamente / manter atual" },
-      { name: "dtmf_mode", label: "DTMF (abertura da porta)", type: "select", options: [["rfc4733", "RFC2833 (padrão Intelbras)"], ["info", "SIP INFO"], ["inband", "Inband"], ["auto", "Automático"]] },
-      { name: "door_code", label: "Código de abertura", placeholder: "Ex.: *1", help: "Anotação do código configurado no porteiro; quem atende digita para abrir" },
+      { name: "dtmf_mode", label: "DTMF (abertura da porta)", type: "select", options: [["info", "SIP INFO (padrão Intelbras SS)"], ["rfc4733", "RFC2833"], ["inband", "Inband"], ["auto", "Automático"]] },
+      { name: "door_code", label: "Código de abertura", placeholder: "Ex.: *1", help: "Mesmo código do campo “Desbloquear por DTMF” do porteiro; o botão Abrir porta do webphone envia este código" },
       ...destFields("dest", "Se o porteiro chamar sem número"),
       { name: "video", label: "Vídeo (H.264)", type: "checkbox", default: true },
       { name: "active", label: "Ativo", type: "checkbox", default: true },
     ],
-    defaults: { auth_mode: "register", dtmf_mode: "rfc4733", video: true },
+    defaults: { auth_mode: "register", dtmf_mode: "info", video: true },
     beforeSave: (d) => { if (!d.secret) delete d.secret; return d; },
     extraActions: (r) => `<button class="btn small" data-icsip="${r.id}">${ic("key", "sm")}Configurar porteiro</button>`,
     empty: ["Nenhum interfone", "Cadastre os porteiros IP das portarias para chamarem os ramais."],

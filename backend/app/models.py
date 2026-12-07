@@ -188,7 +188,7 @@ class Intercom(Base):
     secret: Mapped[str] = mapped_column(String(64))
     auth_mode: Mapped[str] = mapped_column(String(10), default="register")  # register | ip
     ip_address: Mapped[str | None] = mapped_column(String(45))
-    dtmf_mode: Mapped[str] = mapped_column(String(10), default="rfc4733")
+    dtmf_mode: Mapped[str] = mapped_column(String(10), default="info")
     video: Mapped[bool] = mapped_column(Boolean, default=True)
     door_code: Mapped[str | None] = mapped_column(String(10))  # informativo: código DTMF de abertura configurado no porteiro
     dest_type: Mapped[str | None] = mapped_column(String(20))  # destino quando o porteiro chama sem número

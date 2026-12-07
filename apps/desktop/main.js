@@ -75,7 +75,7 @@ ipcMain.on("win", (_e, action) => { if (action === "min") win.minimize(); else w
 
 function createTray() {
   tray = new Tray(nativeImage.createFromPath(ICON).resize({ width: 16, height: 16 }));
-  tray.setToolTip("UPDOWN Webphone");
+  tray.setToolTip(`UPDOWN Webphone ${app.getVersion()}`); // versão visível: confere se a atualização entrou
   tray.setContextMenu(Menu.buildFromTemplate([
     { label: "Abrir webphone", click: () => { win.show(); win.focus(); } },
     { label: "Trocar servidor / conta…", click: () => { win.show(); win.loadFile(path.join(__dirname, "setup.html")); } },

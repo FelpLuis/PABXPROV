@@ -14,7 +14,7 @@
       // /webphone (janela própria, app Windows/Android): layout de aplicativo, sem zoom nem "cara" de site
       if (location.pathname.replace(/\/$/, "") === "/webphone") {
         document.documentElement.classList.add("wp-app");
-        if (window.PabxNative && PabxNative.glass) document.documentElement.classList.add("wp-glass");
+        if (window.PabxNative && PabxNative.frameless) document.documentElement.classList.add("wp-frameless");
         document.querySelector('meta[name=viewport]').content = "width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover";
       }
       var t = localStorage.getItem("pabx_theme") || "dark";
@@ -31,6 +31,8 @@
   <link rel="stylesheet" href="/static/styles.css">
 </head>
 <body>
+  <!-- app Windows sem moldura: faixa para arrastar a janela + minimizar/fechar -->
+  <div class="win-bar" aria-hidden="false"><button id="win-min" aria-label="Minimizar" title="Minimizar"><svg class="icon sm"><use href="#i-minus"/></svg></button><button id="win-close" aria-label="Fechar (continua na bandeja)" title="Fechar (continua na bandeja)"><svg class="icon sm"><use href="#i-x"/></svg></button></div>
   <!-- fundo dinâmico: auroras, grade e rede de conexões (canvas) -->
   <div class="bg-fx" aria-hidden="true"><span class="aurora a1"></span><span class="aurora a2"></span><span class="aurora a3"></span><div class="grid-fx"></div><canvas id="bg-net"></canvas></div>
   <div id="login-view" class="login hidden">
@@ -179,6 +181,7 @@
       <symbol id="i-user" viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/></symbol>
       <symbol id="i-menu" viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h16"/></symbol>
       <symbol id="i-backspace" viewBox="0 0 24 24"><path d="M21 5H8l-6 7 6 7h13a1 1 0 0 0 1-1V6a1 1 0 0 0-1-1zM17.5 9.5l-5 5M12.5 9.5l5 5"/></symbol>
+      <symbol id="i-minus" viewBox="0 0 24 24"><path d="M5 12h14"/></symbol>
       <symbol id="i-x" viewBox="0 0 24 24"><path d="M18 6 6 18M6 6l12 12"/></symbol>
       <symbol id="i-moon" viewBox="0 0 24 24"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></symbol>
       <symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></symbol>

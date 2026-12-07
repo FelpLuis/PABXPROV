@@ -753,8 +753,14 @@ html.wp-app #wp-door { box-shadow: 0 12px 28px -14px var(--accent); }
 html.wp-app .wp-state.live { font-variant-numeric: tabular-nums; }
 @media (prefers-reduced-motion: reduce) { html.wp-app .wp-avatar::before, html.wp-app .wp-avatar::after { animation: none !important; } }
 
-/* Windows 11: vidro nativo (acrylic) atrás do app */
-html.wp-glass, html.wp-glass body, html.wp-glass main { background: transparent !important; }
-html.wp-glass .bg-fx { display: none; }
-html.wp-glass body.wp-only .wp { background: linear-gradient(180deg, color-mix(in oklab, var(--brand) 16%, transparent), transparent 45%), color-mix(in oklab, var(--bg) 42%, transparent); backdrop-filter: none; }
-html.wp-glass .login { background: color-mix(in oklab, var(--bg) 40%, transparent); }
+
+/* app Windows sem moldura: janela em formato de celular, cantos arredondados */
+.win-bar { display: none; }
+html.wp-frameless { background: transparent !important; }
+html.wp-frameless body { height: 100vh; border-radius: 22px; overflow: hidden; contain: paint; }
+html.wp-frameless .win-bar { display: flex; position: fixed; top: 0; left: 0; right: 0; height: 44px; z-index: 200; justify-content: flex-end; -webkit-app-region: drag; app-region: drag; pointer-events: none; }
+html.wp-frameless .win-bar button { pointer-events: auto; -webkit-app-region: no-drag; app-region: no-drag; width: 40px; height: 44px; border: 0; background: none; color: #fff; cursor: pointer; display: grid; place-items: center; opacity: .85; }
+html.wp-frameless .win-bar button:hover { opacity: 1; background: rgba(255, 255, 255, .12); }
+html.wp-frameless .win-bar #win-close:hover { background: #e5484d; }
+html.wp-frameless .wp-head { padding-right: 92px; }
+html.wp-frameless body:not(.wp-only) .win-bar button { color: var(--text); }

@@ -18,12 +18,19 @@
     button.alt { background: transparent; border: 1px solid #31405e; font-weight: 500; font-size: 13px; margin-top: 10px; }
     /* janela sem barra do Windows: faixa superior arrastável (botões do sistema à direita) */
     .bar { position: fixed; top: 0; left: 0; right: 0; height: 44px; -webkit-app-region: drag; background: #1b0688; display: flex; align-items: center; padding-left: 14px; font-weight: 600; font-size: 13px; }
-    form { -webkit-app-region: no-drag; }
+    form, .wb { -webkit-app-region: no-drag; }
+    html { background: transparent; }
+    body { border-radius: 22px; overflow: hidden; height: 100vh; }
+    .bar { border-radius: 22px 22px 0 0; justify-content: space-between; }
+    .wb { display: flex; }
+    .wb button { width: 40px; height: 44px; margin: 0; padding: 0; border-radius: 0; background: none; font-size: 15px; font-weight: 400; }
+    .wb button:hover { background: rgba(255, 255, 255, .12); }
+    .wb #close:hover { background: #e5484d; }
     .err { color: #f07172; font-size: 12.5px; margin-top: 10px; min-height: 1em; word-break: break-word; }
   </style>
 </head>
 <body>
-  <div class="bar">UPDOWN Webphone</div>
+  <div class="bar">UPDOWN Webphone<span class="wb"><button type="button" id="min" title="Minimizar">&#8211;</button><button type="button" id="close" title="Fechar">&#10005;</button></span></div>
   <form id="f">
     <img src="icon.png" alt="">
     <h1>UPDOWN Webphone</h1>

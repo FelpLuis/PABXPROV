@@ -379,6 +379,7 @@ function wpTab(tab) {
 }
 
 function wpInit() {
+  if (window.PabxNative?.frameless) { wp$("win-min").onclick = () => PabxNative.minimize(); wp$("win-close").onclick = () => PabxNative.close(); }
   if (WP_ONLY) wp$("wp").classList.remove("hidden");
   wp$("wp").dataset.tab = "keys";
   document.querySelectorAll("[data-wptab]").forEach((b) => (b.onclick = () => wpTab(b.dataset.wptab)));

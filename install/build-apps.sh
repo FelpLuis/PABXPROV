@@ -23,12 +23,13 @@ apt-get install -y -q --no-install-recommends nsis zip python3-pil openjdk-17-jd
 mkdir -p "$DEST"
 log "Gerando o app Windows (baixa o Electron, ~110 MB)"
 bash "$SRC_DIR/apps/desktop/build.sh"
-cp "$SRC_DIR"/apps/desktop/dist/UPDOWN-Webphone-Setup-*.exe "$DEST/UPDOWN-Webphone-Setup.exe"
-cp "$SRC_DIR"/apps/desktop/dist/UPDOWN-Webphone-*-win64-portatil.zip "$DEST/UPDOWN-Webphone-portatil.zip"
+newest() { ls -t "$@" | head -1; } # dist/ guarda versões antigas: publica só a recém-gerada
+cp "$(newest "$SRC_DIR"/apps/desktop/dist/UPDOWN-Webphone-Setup-*.exe)" "$DEST/UPDOWN-Webphone-Setup.exe"
+cp "$(newest "$SRC_DIR"/apps/desktop/dist/UPDOWN-Webphone-*-win64-portatil.zip)" "$DEST/UPDOWN-Webphone-portatil.zip"
 
 log "Gerando o app Android"
 bash "$SRC_DIR/apps/android/build.sh"
-cp "$SRC_DIR"/apps/android/dist/UPDOWN-Webphone-*.apk "$DEST/UPDOWN-Webphone.apk"
+cp "$(newest "$SRC_DIR"/apps/android/dist/UPDOWN-Webphone-*.apk)" "$DEST/UPDOWN-Webphone.apk"
 
 chown -R asterisk:asterisk "$DEST" 2>/dev/null || true
 echo

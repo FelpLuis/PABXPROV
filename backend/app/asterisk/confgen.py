@@ -24,7 +24,7 @@ from pathlib import Path
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from ..models import AudioFile, Campaign, Extension, InboundRoute, Intercom, Ivr, OutboundRoute, Queue, SipGateway, Tenant, Trunk
+from ..models import AudioFile, Campaign, Extension, InboundRoute, Intercom, Ivr, OutboundRoute, Queue, SipGateway, Tenant, Trunk, User
 
 DEST_TYPES = ("extension", "queue", "ivr", "external", "hangup")
 DAY_NAMES = {1: "mon", 2: "tue", 3: "wed", 4: "thu", 5: "fri", 6: "sat", 7: "sun"}
@@ -186,18 +186,19 @@ def _pjsip_gateway(gw: SipGateway, tenant: Tenant) -> str:
         f"[{ep}]", "type=registration", f"transport=transport-{transport}", f"outbound_auth={ep}", f"server_uri=sip:{host}:{port}",
         f"client_uri=sip:{user}@{host}:{port}", f"contact_user={user}", "retry_interval=30", "forbidden_retry_interval=300",
         "fatal_retry_interval=300", "expiration=300", "line=yes", f"endpoint={ep}", "",
-        f"[{web}]", "type=endpoint", f"context=gw-out-{gw.id}", "disallow=all", "allow=ulaw,alaw", f"auth={web}", f"aors={web}",
+        f"[{web}]", "type=endpoint", f"context=gw-out-{gw.id}", "disallow=all", "allow=ulaw,alaw,vp8,h264", "max_video_streams=1", f"auth={web}", f"aors={web}",
         "dtmf_mode=rfc4733", *common, "webrtc=yes", "dtls_auto_generate_cert=yes", "rtp_timeout=30", "rtp_timeout_hold=600", "",
         f"[{web}]", "type=auth", "auth_type=userpass", f"username={web}", f"password={safe(gw.secret)}", "",
         f"[{web}]", "type=aor", "max_contacts=3", "remove_existing=yes", "qualify_frequency=60", "",
     ])
 
 
-def _gateway_dialplan(gw: SipGateway) -> str:
-    """Tudo que o webphone disca vai para o PABX externo; tudo que chega da conta toca no webphone."""
+def _gateway_dialplan(gw: SipGateway, slug: str, intercoms: list[Intercom]) -> str:
+    """Tudo que o webphone disca vai para o PABX externo (menos os porteiros UPDOWN); o que chega da conta toca no webphone."""
     any_num = "_[*#+0-9a-zA-Z]!"
     return "\n".join([
         f"[gw-out-{gw.id}]",
+        *[f"exten => {safe(ic.number)},1,Goto(t-{slug},{safe(ic.number)},1)" for ic in intercoms],
         f"exten => {any_num},1,Dial(PJSIP/${{EXTEN}}@{gw.endpoint},120)",
         " same => n,Hangup()",
         "",
@@ -296,8 +297,10 @@ def _tenant_dialplan(
     ivrs: list[Ivr],
     audios: dict[int, AudioFile],
     intercoms: list[Intercom] = (),
+    gw_by_ext: dict[int, SipGateway] | None = None,
 ) -> str:
     slug = tenant.slug
+    gw_by_ext = gw_by_ext or {}
     out: list[str] = [f";;; ===== Empresa: {safe_text(tenant.name)} ({slug}) ====="]
 
     # Entrada de chamadas originadas pelos ramais
@@ -326,15 +329,18 @@ def _tenant_dialplan(
     for ext in extensions:
         num = safe(ext.number)
         ep = f"{slug}_{num}"
+        gw = gw_by_ext.get(ext.id)
+        web = f"{ep}w,{gw.endpoint}w" if gw else f"{ep}w"  # usuário no modo "outro PABX" continua recebendo o ramal
         out += [
             f"exten => {num},1,NoOp(Ramal {num})",
             f" same => n,Gosub(sub-record-if,s,1({slug},{1 if (tenant.record_calls and ext.record_calls) else 0}))",
-            f" same => n,Gosub(sub-ext,s,1({ep},{ext.ring_timeout},{ep}w))",
+            f" same => n,Gosub(sub-ext,s,1({ep},{ext.ring_timeout},{web}))",
             ' same => n,GotoIf($["${GOSUB_RETVAL}"="ANSWER"]?end)',
             f" same => n,{dest_app(slug, ext.noanswer_dest_type, ext.noanswer_dest_value) if ext.noanswer_dest_type else 'Hangup()'}",
             " same => n(end),Hangup()",
         ]
-        ring += [f"exten => {num},hint,PJSIP/{ep}&PJSIP/{ep}w", f"exten => {num},1,Gosub(sub-ext,s,1({ep},600,{ep}w))", " same => n,Hangup()"]
+        hint = f"PJSIP/{ep}&PJSIP/{ep}w" + (f"&PJSIP/{gw.endpoint}w" if gw else "")
+        ring += [f"exten => {num},hint,{hint}", f"exten => {num},1,Gosub(sub-ext,s,1({ep},600,{web}))", " same => n,Hangup()"]
 
     for q in queues:
         num = safe(q.number)
@@ -620,6 +626,8 @@ def generate(db: Session) -> GeneratedConfig:
         audios = {a.id: a for a in db.scalars(select(AudioFile).where(AudioFile.tenant_id == tid)).all()}
         intercoms = db.scalars(select(Intercom).where(Intercom.tenant_id == tid, Intercom.active.is_(True))).all()
         campaigns = db.scalars(select(Campaign).where(Campaign.tenant_id == tid)).all()
+        gateways = db.scalars(select(SipGateway).where(SipGateway.tenant_id == tid).order_by(SipGateway.id)).all()
+        gw_by_ext = {u.extension_id: gw for gw in gateways if (u := db.get(User, gw.user_id)) and u.extension_id}
 
         for ext in extensions:
             pjsip_parts.append(_pjsip_extension(ext, tenant))
@@ -627,14 +635,14 @@ def generate(db: Session) -> GeneratedConfig:
             pjsip_parts.append(_pjsip_trunk(trunk, tenant))
         for ic in intercoms:
             pjsip_parts.append(_pjsip_intercom(ic, tenant))
-        ext_parts.append(_tenant_dialplan(tenant, extensions, trunks, inbound, outbound, queues, ivrs, audios, intercoms))
+        ext_parts.append(_tenant_dialplan(tenant, extensions, trunks, inbound, outbound, queues, ivrs, audios, intercoms, gw_by_ext))
         if intercoms:
             ext_parts.append(_intercom_dialplan(tenant, intercoms))
         for c in campaigns:
             ext_parts.append(campaign_dialplan(c, tenant, audios))
-        for gw in db.scalars(select(SipGateway).where(SipGateway.tenant_id == tid).order_by(SipGateway.id)):
+        for gw in gateways:
             pjsip_parts.append(_pjsip_gateway(gw, tenant))
-            ext_parts.append(_gateway_dialplan(gw))
+            ext_parts.append(_gateway_dialplan(gw, tenant.slug, intercoms))
         queue_parts.append(_queues_conf(tenant, queues, {e.id: e for e in extensions}))
 
     return GeneratedConfig(

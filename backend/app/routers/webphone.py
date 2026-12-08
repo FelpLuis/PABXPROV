@@ -58,7 +58,7 @@ class GatewayIn(BaseModel):
     display_name: str | None = Field(None, max_length=80)
 
 
-def _gateway_out(gw: SipGateway) -> dict:
+def _gateway_out(gw: SipGateway, db: Session) -> dict:
     """Dados da conta externa (sem a senha dela) + credenciais do endpoint WebRTC do próprio usuário."""
     status = "desconhecido"
     ami = get_ami()
@@ -75,6 +75,9 @@ def _gateway_out(gw: SipGateway) -> dict:
         "auth_username": gw.auth_username or "", "display_name": gw.display_name or "", "status": status,
         "sip_username": gw.endpoint + "w", "sip_password": gw.secret,
         "domain": get_settings().sip_public_host or "pabx", "ws_path": "/api/webphone/ws",
+        # porteiros da empresa: tocam neste webphone (pelo ramal UPDOWN do usuário) e têm o botão Abrir porta
+        "intercoms": [{"number": i.number, "name": i.name, "door_code": i.door_code or ""} for i in
+                      db.scalars(select(Intercom).where(Intercom.tenant_id == gw.tenant_id, Intercom.active.is_(True)))],
     }
 
 
@@ -86,7 +89,7 @@ def _my_gateway(user: User, db: Session) -> SipGateway | None:
 def get_gateway(user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     """Conta de outro PABX sem WebSocket usada pelo webphone deste usuário (ou null)."""
     gw = _my_gateway(user, db)
-    return _gateway_out(gw) if gw else None
+    return _gateway_out(gw, db) if gw else None
 
 
 @router.put("/gateway")
@@ -108,7 +111,7 @@ def save_gateway(data: GatewayIn, background: BackgroundTasks, user: User = Depe
         setattr(gw, k, v)
     db.commit()
     background.add_task(apply_config_sync)
-    return _gateway_out(gw)
+    return _gateway_out(gw, db)
 
 
 @router.delete("/gateway", status_code=204)

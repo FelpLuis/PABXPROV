@@ -444,6 +444,14 @@ def test_webphone_gateway_other_pbx_without_websocket(client, admin, root):
     assert "server_uri=sip:pabx.erasoft.local:5070" in pjsip and "client_uri=sip:206@pabx.erasoft.local:5070" in pjsip
     assert "webrtc=yes" in pjsip.split("[gw_1w]")[1]
     assert "Dial(PJSIP/${EXTEN}@gw_1,120)" in dp and "Gosub(sub-ext,s,1(gw_1w,60))" in dp
+    # porteiro e ramal UPDOWN do usuário continuam chegando no webphone do modo "outro PABX"
+    ext = client.post("/api/extensions", json={"number": "1003", "name": "Luis"}, headers=admin).json()
+    client.post("/api/intercoms", json={"number": "9000", "name": "Portão", "door_code": "*1"}, headers=admin)
+    me = client.get("/api/auth/me", headers=admin).json()
+    client.put(f"/api/users/{me['id']}", json={**me, "extension_id": ext["id"]}, headers=admin)
+    dp = (TMP / "conf" / "extensions_pabx.conf").read_text()
+    assert "Gosub(sub-ext,s,1(acme_1003,30,acme_1003w,gw_1w))" in dp and "exten => 9000,1,Goto(t-acme,9000,1)" in dp
+    assert client.get("/api/webphone/gateway", headers=admin).json()["intercoms"][0]["door_code"] == "*1"
     # cada usuário só vê a própria conta
     assert client.get("/api/webphone/gateway", headers=root).json() is None
     assert client.delete("/api/webphone/gateway", headers=admin).status_code == 204

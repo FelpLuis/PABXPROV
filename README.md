@@ -165,6 +165,8 @@ Aba ⚙ do webphone, como num softphone (3CX/MicroSIP):
   falam SIP por WebSocket, então o **servidor UPDOWN registra a conta** no outro PABX por SIP comum (UDP 5060) e faz
   a ponte com o webphone. Exige estar logado no PABX UPDOWN; a senha da conta fica só no servidor. Em ⚙ aparece o
   estado do registro ("registrado" / "recusado"). O outro PABX precisa alcançar este servidor (UDP 5060 e 10000-20000).
+  Os **porteiros continuam funcionando** nesse modo: chamadas para o ramal UPDOWN do usuário (porteiro, filas) tocam
+  no mesmo webphone, com vídeo e "Abrir porta"; discar o número de um porteiro vai para ele, o resto vai para o outro PABX.
 - Com WebSocket preenchido, o webphone conecta direto no outro PABX (FreePBX, Issabel, Asterisk, 3CX…).
 - Com outro PABX o histórico fica no próprio aparelho.
 - Nos apps Windows/Android a opção **"Usar com outro PABX (conta SIP)"** usa o webphone embutido no app, sem servidor

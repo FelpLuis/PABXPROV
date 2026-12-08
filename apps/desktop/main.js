@@ -1,6 +1,7 @@
 // UPDOWN Webphone para Windows: janela própria com o /webphone do servidor PABX.
 // Traz o próprio motor de navegador (não depende do Chrome instalado).
-const { app, BrowserWindow, Tray, Menu, Notification, dialog, ipcMain, session, nativeImage, screen } = require("electron");
+const { app, BrowserWindow, Tray, Menu, Notification, dialog, ipcMain, session, nativeImage, screen, net } = require("electron");
+const { spawn } = require("child_process");
 const fs = require("fs");
 const path = require("path");
 
@@ -122,6 +123,37 @@ app.on("certificate-error", (event, _wc, url, _error, cert, callback) => {
   callback(ok);
 });
 
+// Atualização automática: o servidor publica a versão nova (install/build-apps.sh -> /downloads/versions.json);
+// o app baixa o instalador e instala em silêncio fora de ligação, reabrindo em seguida.
+const newer = (a, b) => { const x = a.split(".").map(Number), y = b.split(".").map(Number);
+  for (let i = 0; i < 3; i++) if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) > (y[i] || 0);
+  return false; };
+let updateFile = null;
+async function checkUpdate() {
+  const { server } = loadConfig();
+  if (!server || !app.isPackaged || updateFile) return;
+  try {
+    const r = await net.fetch(`${server}/downloads/versions.json`, { cache: "no-store" });
+    const v = r.ok ? String((await r.json()).windows || "") : "";
+    if (!/^\d+\.\d+\.\d+$/.test(v) || !newer(v, app.getVersion())) return;
+    const exe = await net.fetch(`${server}/downloads/UPDOWN-Webphone-Setup.exe`, { cache: "no-store" });
+    if (!exe.ok) return;
+    const file = path.join(app.getPath("temp"), `UPDOWN-Webphone-Setup-${v}.exe`);
+    fs.writeFileSync(file, Buffer.from(await exe.arrayBuffer()));
+    updateFile = file;
+    installWhenIdle();
+  } catch { /* sem servidor agora: tenta na próxima */ }
+}
+async function installWhenIdle() {
+  const wc = win.webContents; // sem página carregada não há ligação; página travada conta como ocupada e tenta depois
+  const busy = wc.getURL() && await Promise.race([wc.executeJavaScript("typeof WP !== 'undefined' && !!WP.session").catch(() => false),
+    new Promise((r) => setTimeout(() => r(true), 5000))]);
+  if (busy) return setTimeout(installWhenIdle, 30000); // nunca derruba uma ligação
+  spawn(updateFile, ["/S"], { detached: true, stdio: "ignore" }).unref(); // o instalador fecha e reabre o app
+  quitting = true;
+  app.quit();
+}
+
 ipcMain.handle("save-server", (_e, raw) => {
   const server = normalizeServer(raw);
   const cfg = loadConfig();
@@ -153,8 +185,16 @@ if (!app.requestSingleInstanceLock()) {
       const fromServer = (server && wc.getURL().startsWith(server));
       cb(fromServer && ["media", "notifications", "audioCapture", "videoCapture"].includes(permission));
     });
+    // a impressão digital confirmada do servidor vale também para baixar a atualização (fora da janela)
+    session.defaultSession.setCertificateVerifyProc((req, cb) => {
+      const { server, fingerprint } = loadConfig();
+      const ok = server && fingerprint && req.hostname === new URL(server).hostname && req.certificate.fingerprint === fingerprint;
+      cb(ok ? 0 : -3); // -3: segue a verificação normal (e o aviso de certificado da janela)
+    });
     createWindow();
     createTray();
+    setTimeout(checkUpdate, 60 * 1000);
+    setInterval(checkUpdate, 4 * 60 * 60 * 1000);
     if (process.argv.includes("--hidden")) win.hide();
   });
   app.on("before-quit", () => { quitting = true; });

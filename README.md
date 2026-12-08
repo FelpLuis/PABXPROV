@@ -186,6 +186,10 @@ certificado para confirmar; depois disso só aceitam aquele certificado (se muda
 cd /root/PABXPROV && bash install/build-apps.sh
 ```
 
+Para atualizar os computadores dos operadores basta subir a versão em `apps/desktop/package.json`, rodar o
+`build-apps.sh` e esperar: cada app Windows (1.6.1 ou mais novo) se atualiza sozinho em até 4 horas ou na próxima vez
+que abrir. A tela do webphone (botões, layout) vem do servidor e já muda com `git pull` + `install.sh`, sem gerar app.
+
 | | Windows | Android |
 |---|---|---|
 | Código | `apps/desktop` | `apps/android` |
@@ -193,6 +197,7 @@ cd /root/PABXPROV && bash install/build-apps.sh
 | Requisitos de build (Linux) | Node 18+, `nsis`, `zip`, Python + Pillow | `openjdk-17-jdk-headless android-sdk-platform-23 aapt zipalign apksigner dalvik-exchange` |
 | Em segundo plano | fecha para a bandeja; opção "Iniciar com o Windows" | serviço em primeiro plano + pedido para ignorar economia de bateria |
 | Chamada recebida | notificação do Windows e janela em destaque | notificação em tela cheia |
+| Atualização | **automática**: confere `/downloads/versions.json` ao abrir e a cada 4 h; baixa (com o certificado fixado) e instala em silêncio fora de ligação, reabrindo sozinho | manual: instalar o APK novo por cima |
 
 - **Assinatura do Android:** `apps/android/release.keystore` + `keystore.properties` (fora do Git). Guarde-os:
   atualizações do APK precisam da mesma chave, senão o Android recusa instalar por cima.

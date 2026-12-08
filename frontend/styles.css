@@ -594,8 +594,6 @@ body.wp-only .wp-brand img { max-height: 56px; max-width: 240px; }
 .wp-settings { display: flex; flex-direction: column; gap: 7px; max-height: 340px; overflow: auto; padding: 2px 2px 4px; }
 .wp-settings label { font-size: 11.5px; gap: 3px; }
 .wp-settings input, .wp-settings select { padding: 6px 8px; font-size: 13px; }
-.wp-settings .wp-custom { display: none; flex-direction: column; gap: 7px; padding: 8px; border-radius: 10px; border: 1px solid var(--glass-border); background: color-mix(in oklab, var(--surface-2) 50%, transparent); }
-.wp-settings.is-custom .wp-custom { display: flex; }
 .wp-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
 .wp-settings .btn { margin-top: 2px; }
 .wp-intercoms { margin-top: 6px; }
@@ -742,7 +740,7 @@ html.wp-app .wp-key:hover { box-shadow: inset 0 1px 0 rgba(255, 255, 255, .1), 0
 html.wp-app .wp-key:active { background: color-mix(in oklab, var(--accent) 28%, transparent); }
 html.wp-app .wp-rbtn { backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); box-shadow: inset 0 1px 0 rgba(255, 255, 255, .08); }
 html.wp-app .wp-rbtn.on { background: color-mix(in oklab, var(--accent) 30%, transparent); color: #fff; }
-html.wp-app .wp-tabs, html.wp-app .wp-settings .wp-custom { backdrop-filter: blur(16px); -webkit-backdrop-filter: blur(16px); }
+html.wp-app .wp-tabs { backdrop-filter: blur(16px); -webkit-backdrop-filter: blur(16px); }
 html.wp-app .wp-tabs button.on .icon { filter: drop-shadow(0 0 6px var(--accent)); }
 html.wp-app .wp-head { box-shadow: 0 8px 24px -14px rgba(0, 0, 0, .7); }
 

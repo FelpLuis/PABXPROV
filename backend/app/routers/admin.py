@@ -12,6 +12,7 @@ from ..db import get_db
 from ..models import CallRecord, Campaign, Extension, Tenant, Trunk, User
 from ..security import create_token, get_current_user, hash_password, require_admin, require_superadmin, verify_password
 from .common import audit, schedule_apply
+from .webphone import GatewayIn, _gateway_out, _my_gateway, delete_user_gateway, save_user_gateway
 
 router = APIRouter()
 log = logging.getLogger("pabx.auth")
@@ -240,6 +241,44 @@ def delete_user(
         raise HTTPException(404, "Usuário não encontrado")
     if target.id == user.id:
         raise HTTPException(422, "Você não pode excluir a si mesmo")
+    delete_user_gateway(target, db)
     db.delete(target)
     db.commit()
     schedule_apply(background)  # tira o acesso à escuta por código
+
+
+# ---------------- PABX externo do usuário (ex.: Erasoft) ----------------
+def _target_user(user_id: int, user: User, db: Session) -> User:
+    target = db.get(User, user_id)
+    if not target or (user.role != "superadmin" and target.tenant_id != user.tenant_id):
+        raise HTTPException(404, "Usuário não encontrado")
+    return target
+
+
+@router.get("/users/{user_id}/gateway", tags=["usuários"])
+def get_user_gateway(user_id: int, user: User = Depends(require_admin), db: Session = Depends(get_db)):
+    gw = _my_gateway(_target_user(user_id, user, db), db)
+    if not gw:
+        return None
+    out = _gateway_out(gw, db)
+    for k in ("sip_username", "sip_password", "intercoms"):  # credenciais do webphone ficam só com o próprio usuário
+        out.pop(k)
+    return out
+
+
+@router.put("/users/{user_id}/gateway", tags=["usuários"])
+def put_user_gateway(
+    user_id: int, data: GatewayIn, background: BackgroundTasks, user: User = Depends(require_admin), db: Session = Depends(get_db)
+):
+    target = _target_user(user_id, user, db)
+    save_user_gateway(target, data, db)
+    audit(db, user, target.tenant_id, "usuario.pabx_externo", f"{target.email} -> {data.username}@{data.host}")
+    db.commit()
+    schedule_apply(background)
+    return get_user_gateway(user_id, user, db)
+
+
+@router.delete("/users/{user_id}/gateway", status_code=204, tags=["usuários"])
+def del_user_gateway(user_id: int, background: BackgroundTasks, user: User = Depends(require_admin), db: Session = Depends(get_db)):
+    if delete_user_gateway(_target_user(user_id, user, db), db):
+        schedule_apply(background)

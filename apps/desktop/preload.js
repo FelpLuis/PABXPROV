@@ -12,5 +12,4 @@ contextBridge.exposeInMainWorld("PabxNative", {
 contextBridge.exposeInMainWorld("PabxSetup", {
   save: (server) => ipcRenderer.invoke("save-server", server),
   current: () => ipcRenderer.invoke("current-server"),
-  useLocal: () => ipcRenderer.invoke("use-local"),
 });

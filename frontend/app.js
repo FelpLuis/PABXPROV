@@ -16,7 +16,6 @@ const isAdmin = () => ["superadmin", "admin"].includes(state.user?.role);
 const isSupervisor = () => ["superadmin", "admin", "supervisor"].includes(state.user?.role);
 const WP_ONLY = location.pathname.replace(/\/$/, "") === "/webphone"; // webphone em janela própria / app
 // webphone embutido nos apps Windows/Android para usar com outros PABX (sem servidor UPDOWN)
-const WP_LOCAL = location.protocol === "app:" || location.hostname === "appassets.updown";
 const ic = (name, cls = "") => `<svg class="icon ${cls}" aria-hidden="true"><use href="#i-${name}"/></svg>`;
 const ROLE_LABEL = { superadmin: "Revendedor", admin: "Administrador", supervisor: "Supervisor", agent: "Agente" };
 
@@ -998,6 +997,12 @@ pages.users = async (el) => {
     { name: "role", label: "Perfil", type: "select", options: roles },
     { name: "extension_id", label: "Ramal do usuário", type: "select", numeric: true, options: () => [["", "—"], ...extOptions()] },
     { name: "active", label: "Ativo", type: "checkbox", default: true },
+    // conta do usuário em outro PABX (ex.: Erasoft): o app só faz login e já entra nela, sem configurar nada
+    { name: "gw_domain", label: "PABX externo: domínio SIP (opcional)", placeholder: "pabx.empresa.com.br ou pabx.empresa.com.br:5060",
+      help: "Preencha só se o webphone deste usuário deve usar outro PABX (ex.: Erasoft) em vez do ramal UPDOWN. Vazio = sem PABX externo." },
+    { name: "gw_username", label: "PABX externo: usuário/ramal" },
+    { name: "gw_auth_username", label: "PABX externo: usuário de autenticação", help: "Só se for diferente do usuário" },
+    { name: "gw_password", label: "PABX externo: senha", type: "password", help: "Vazio = manter (ao editar)" },
   ];
   el.innerHTML = `${pageHead("Usuários do painel", "Quem acessa o painel e com qual perfil", `<button class="btn primary" data-new>${ic("plus")}Novo usuário</button>`)}
     ${table([
@@ -1005,18 +1010,28 @@ pages.users = async (el) => {
       { label: "Perfil", render: (r) => esc(Object.fromEntries(roles)[r.role] || r.role) },
       { label: "Ativo", render: (r) => yesNo(r.active) },
     ], rows, (r) => editBtns(r.id))}`;
-  const save = async (d, id) => {
+  const save = async (d, id, hadGw) => {
+    const t = (k) => (d[k] || "").trim();
+    const gw = { domain: t("gw_domain"), username: t("gw_username"), auth_username: t("gw_auth_username") || null, password: d.gw_password || "" };
+    ["gw_domain", "gw_username", "gw_auth_username", "gw_password"].forEach((k) => delete d[k]);
+    const [, host, port] = gw.domain.match(/^([A-Za-z0-9.-]+)(?::(\d+))?$/) || [];
+    if (gw.domain && (!host || !gw.username)) throw new Error("PABX externo: informe o domínio (servidor ou servidor:porta) e o usuário");
     d.tenant_id = d.role === "superadmin" ? null : (isSuper() ? state.tenantId : state.user.tenant_id);
     if (!d.password) delete d.password;
-    await api(id ? "PUT" : "POST", id ? `/users/${id}` : "/users", d, { tenant: false });
+    const u = await api(id ? "PUT" : "POST", id ? `/users/${id}` : "/users", d, { tenant: false });
+    if (host) await api("PUT", `/users/${u.id}/gateway`, { host, port: Number(port || 5060), username: gw.username, auth_username: gw.auth_username, password: gw.password }, { tenant: false });
+    else if (hadGw) await api("DELETE", `/users/${u.id}/gateway`, undefined, { tenant: false });
     toast("Usuário salvo");
     render();
   };
   $("[data-new]", el).onclick = () => formModal("Novo usuário", fields, {}, (d) => save(d));
-  el.querySelectorAll("[data-edit]").forEach((b) => (b.onclick = () => {
+  el.querySelectorAll("[data-edit]").forEach((b) => (b.onclick = () => guard(async () => {
     const row = rows.find((r) => r.id === Number(b.dataset.edit));
-    formModal("Editar usuário", fields, row, (d) => save(d, row.id));
-  }));
+    const g = await api("GET", `/users/${row.id}/gateway`, undefined, { tenant: false });
+    const vals = { ...row, gw_domain: g ? (g.port === 5060 ? g.host : `${g.host}:${g.port}`) : "", gw_username: g?.username || "", gw_auth_username: g?.auth_username || "" };
+    formModal("Editar usuário", fields, vals, (d) => save(d, row.id, !!g),
+      g ? `<p class="help">PABX externo: registro ${esc(g.status)}</p>` : "");
+  })));
   el.querySelectorAll("[data-del]").forEach((b) => (b.onclick = () => guard(async () => {
     if (!confirm("Excluir usuário?")) return;
     await api("DELETE", `/users/${b.dataset.del}`, undefined, { tenant: false });
@@ -1408,18 +1423,8 @@ async function refreshStatus() {
   } catch { /* ignora */ }
 }
 
-// Webphone com conta SIP de outro PABX: funciona sem login no painel UPDOWN (só na janela/app /webphone)
-const hasCustomSip = () => { try { const a = JSON.parse(localStorage.getItem("pabx_wp_account") || "{}"); return a.mode === "custom" && !!a.ws && !!a.user; } catch { return false; } };
-function wpGuest() {
-  $("#login-view").classList.add("hidden");
-  $("#app-view").classList.remove("hidden");
-  document.body.classList.add("wp-only", "wp-guest");
-  document.title = `Webphone · ${state.branding.company_name}`;
-}
-
 async function boot() {
   if (!state.token || !state.user) {
-    if (WP_ONLY && (hasCustomSip() || WP_LOCAL)) return wpGuest();
     logout();
     return;
   }
@@ -1443,15 +1448,6 @@ async function boot() {
 }
 
 $("#login-form").onsubmit = login;
-if (WP_ONLY) {
-  $("#wp-guest").classList.remove("hidden");
-  $("#wp-guest").onclick = () => {
-    wpGuest();
-    wpTab("settings");
-    $("#wp-settings").elements.mode.value = "custom";
-    $("#wp-settings").classList.add("is-custom");
-  };
-}
 $("#logout").onclick = logout;
 $("#modal-close").onclick = closeModal;
 $("#modal").addEventListener("click", (ev) => { if (ev.target.id === "modal") closeModal(); });
@@ -1478,4 +1474,4 @@ loadBranding();
 boot();
 
 // app instalável (PWA); com certificado autoassinado o navegador recusa o service worker e segue como site
-if ("serviceWorker" in navigator && !WP_LOCAL) navigator.serviceWorker.register("/sw.js").catch(() => {});
+if ("serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js").catch(() => {});

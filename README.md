@@ -153,25 +153,25 @@ A opção “Falar o valor em aberto” usa `SayNumber` em português. Para isso
 `pabx/sys/reais.wav`, `pabx/sys/e.wav` e `pabx/sys/centavos.wav` (WAV 8 kHz mono).
 Sem esses arquivos o restante do call flow funciona normalmente — apenas o valor não é falado.
 
-## Webphone configurável (também para outros PABX)
+## Webphone e outro PABX (ex.: Erasoft)
 
-Aba ⚙ do webphone, como num softphone (3CX/MicroSIP):
-- **Conta:** "PABX UPDOWN" (automático, pelo login do painel) ou **"Conta SIP de outro PABX"**: domínio
-  (`servidor` ou `servidor:porta`), usuário, usuário de autenticação, senha, nome de exibição, STUN/TURN, DTMF e,
-  opcional, servidor WebSocket (`wss://…`).
-- **Áudio:** microfone e alto-falante. **Chamadas:** não perturbe e atendimento automático. Durante a ligação: mudo,
-  espera, **transferência** (digite o número e toque em transferir) e teclado DTMF.
-- **Outro PABX sem WebSocket** (ex.: Erasoft): deixe o WebSocket vazio, como no MicroSIP/3CX. Navegador e apps só
-  falam SIP por WebSocket, então o **servidor UPDOWN registra a conta** no outro PABX por SIP comum (UDP 5060) e faz
-  a ponte com o webphone. Exige estar logado no PABX UPDOWN; a senha da conta fica só no servidor. Em ⚙ aparece o
-  estado do registro ("registrado" / "recusado"). O outro PABX precisa alcançar este servidor (UDP 5060 e 10000-20000).
-  Os **porteiros continuam funcionando** nesse modo: chamadas para o ramal UPDOWN do usuário (porteiro, filas) tocam
-  no mesmo webphone, com vídeo e "Abrir porta"; discar o número de um porteiro vai para ele, o resto vai para o outro PABX.
-- Com WebSocket preenchido, o webphone conecta direto no outro PABX (FreePBX, Issabel, Asterisk, 3CX…).
-- Com outro PABX o histórico fica no próprio aparelho.
-- Nos apps Windows/Android a opção **"Usar com outro PABX (conta SIP)"** usa o webphone embutido no app, sem servidor
-  UPDOWN e sem login. Certificado próprio do outro PABX: o app Windows pede para confirmar a impressão digital; no
-  Android o `wss://` precisa de certificado válido.
+A conta do webphone vem do **cadastro do usuário no painel**: no app/EXE/navegador o usuário só faz login.
+- **Ramal UPDOWN:** campo "Ramal do usuário" em Usuários.
+- **Outro PABX sem WebSocket** (ex.: Erasoft): em Usuários, preencha "PABX externo" (domínio `servidor` ou
+  `servidor:porta`, usuário/ramal, usuário de autenticação se diferente, senha), como no MicroSIP/3CX. O **servidor
+  UPDOWN registra a conta** no outro PABX por SIP comum (UDP 5060) e faz a ponte com o webphone; a senha fica só no
+  servidor. O outro PABX precisa alcançar este servidor (UDP 5060 e 10000-20000). Em ⚙ do webphone aparece o estado do
+  registro. Mudou a conta no painel: o usuário toca "Salvar e reconectar" em ⚙ (ou entra de novo).
+  - Os **porteiros continuam funcionando**: o ramal UPDOWN do usuário (porteiro, filas) toca no mesmo webphone, com
+    vídeo e "Abrir porta"; discar o número de um porteiro vai para ele, o resto vai para o outro PABX.
+  - Ligações pelo outro PABX são **gravadas** e entram no relatório como entrada/saída.
+  - **Transferir** usa REFER (o outro PABX transfere a ligação); "Consultar antes" envia `*4` + ramal.
+  - Telefones/softphones registrados direto no outro PABX (ex.: MicroSIP no Erasoft) não passam pelo UPDOWN: não dá
+    para escutar nem gravar.
+- No webphone, ⚙ tem só microfone/alto-falante, não perturbe (recusa só ligações externas), atendimento automático e,
+  no Windows, iniciar com o sistema.
+- **Escuta por código** (admin/supervisor com ramal ou PABX externo): `*5` + ramal escuta, `*6` sussurra, `*7` entra
+  na conversa; vale o ramal UPDOWN ou o número da pessoa no outro PABX.
 
 ## Apps do webphone (Windows e Android)
 

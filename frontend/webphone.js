@@ -520,11 +520,16 @@ function wpInit() {
     if (!b || !WP.session || !WP.session.isEstablished()) return;
     if (!target) return toast("Digite o ramal de destino", true);
     const attended = b.dataset.xfer === "attended";
-    if (WP.viaGw) { // ligação no outro PABX (Erasoft): transferência pelos códigos do próprio PABX, *1 direta e *4 consultada
-      try { WP.session.sendDTMF((attended ? "*4" : "*1") + target.replace(/[^0-9*#]/g, ""), { transportType: WP.cfg.dtmf, duration: 160, interToneGap: 120 }); }
+    if (attended) { // consultada no outro PABX (Erasoft): código *4 + ramal do próprio PABX
+      try { WP.session.sendDTMF("*4" + target.replace(/[^0-9*#]/g, ""), { transportType: WP.cfg.dtmf, duration: 160, interToneGap: 120 }); }
       catch { return toast("O áudio ainda está conectando, tente de novo em instantes", true); }
-    } else {
-      WP.session.refer(`sip:${target}@${WP.cfg.domain}`);
+    } else { // direta: REFER; o servidor repassa ao PABX externo quando a ligação está nele
+      const session = WP.session;
+      session.refer(`sip:${target}@${WP.cfg.domain}`, { eventHandlers: {
+        // aceita (202): a ligação já é do destino, este lado sai como num telefone comum
+        requestSucceeded: () => { try { session.terminate(); } catch { /* já encerrada */ } },
+        requestFailed: () => toast(`A transferência para ${target} foi recusada`, true),
+      } });
     }
     toast(attended ? `Chamando ${target}: fale com ele e desligue para completar a transferência` : `Transferindo para ${target}`);
     wp$("wp").classList.remove("xfer", "kp");

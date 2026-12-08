@@ -453,7 +453,7 @@ def test_webphone_gateway_other_pbx_without_websocket(client, admin, root):
     assert "Gosub(sub-ext,s,1(acme_1003,30,acme_1003w,gw_1w))" in dp and "exten => 9000,1,Goto(t-acme,9000,1)" in dp
     assert client.get("/api/webphone/gateway", headers=admin).json()["intercoms"][0]["door_code"] == "*1"
     # ligações pelo Erasoft gravam (empresa e ramal com gravação) e entram como entrada/saída
-    assert "exten => _[*#+0-9a-zA-Z]!,1,Gosub(sub-record-if,s,1(acme,1))" in dp
+    assert " same => n,Gosub(sub-record-if,s,1(acme,1))" in dp and "Transfer(PJSIP/sip:${EXTEN}@pabx.erasoft.local:5070)" in dp
     from app.asterisk.service import infer_direction
     assert infer_direction("PJSIP/gw_1-0000000a", "PJSIP/gw_1w-0000000b", None) == "inbound"
     assert infer_direction("PJSIP/gw_1w-0000000b", "PJSIP/gw_1-0000000c", None) == "outbound"

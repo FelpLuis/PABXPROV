@@ -205,9 +205,15 @@ def _gateway_dialplan(gw: SipGateway, slug: str, intercoms: list[Intercom], reco
         "exten => _*[567]X.,1,GotoIf(${DIALPLAN_EXISTS(t-%s,${EXTEN},1)}?t-%s,${EXTEN},1)" % (slug, slug),
         f" same => n,Dial(PJSIP/${{EXTEN}}@{gw.endpoint},120)",
         " same => n,Hangup()",
-        f"exten => {any_num},1,Gosub(sub-record-if,s,1({slug},{rec}))",  # ligações pelo PABX externo também gravam
+        # transferência (REFER do webphone) de ligação que está no PABX externo: pede a ele que transfira, como o MicroSIP faz
+        f'exten => {any_num},1,GotoIf($["${{CUT(CHANNEL(name),-,1)}}" = "PJSIP/{gw.endpoint}"]?xfer)',
+        f" same => n,Gosub(sub-record-if,s,1({slug},{rec}))",  # ligações pelo PABX externo também gravam
         f" same => n,Dial(PJSIP/${{EXTEN}}@{gw.endpoint},120)",
         " same => n,Hangup()",
+        f" same => n(xfer),Transfer(PJSIP/sip:${{EXTEN}}@{safe(gw.host)}:{gw.port or 5060})",
+        ' same => n,GotoIf($["${TRANSFERSTATUS}" = "SUCCESS"]?done)',
+        f" same => n,Dial(PJSIP/${{EXTEN}}@{gw.endpoint},120)",  # o PABX externo recusou: liga pelo servidor
+        " same => n(done),Hangup()",
         "exten => h,1,NoOp()",  # o padrão acima pega letras: sem isto, desligar discava "h" no PABX externo
         "",
         f"[gw-in-{gw.id}]",

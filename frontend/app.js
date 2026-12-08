@@ -385,7 +385,7 @@ function bindLive(el) {
   })));
   el.querySelectorAll("[data-spy]").forEach((b) => (b.onclick = () => {
     formModal("Monitorar chamada", [
-      { name: "supervisor_extension", label: "Seu ramal (vai tocar)", required: true },
+      { name: "supervisor_extension", label: "Ramal que vai tocar (em branco = o seu)", placeholder: "o ramal vinculado ao seu usuário" },
       { name: "mode", label: "Modo", type: "select", options: [["listen", "Só escutar"], ["whisper", "Sussurrar ao agente"], ["barge", "Entrar na conversa"]] },
     ], {}, async (d) => {
       await api("POST", "/live/spy", { ...d, channel: b.dataset.spy });

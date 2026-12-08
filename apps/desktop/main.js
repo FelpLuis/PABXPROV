@@ -89,17 +89,31 @@ ipcMain.on("win", (_e, action) => {
   win.setResizable(false);
 });
 
-function createTray() {
-  tray = new Tray(nativeImage.createFromPath(ICON).resize({ width: 16, height: 16 }));
-  tray.setToolTip(`UPDOWN Webphone ${app.getVersion()}`); // versão visível: confere se a atualização entrou
+function setAutostart(on) {
+  app.setLoginItemSettings({ openAtLogin: on, args: ["--hidden"] }); // abre escondido na bandeja, já registrado
+  trayMenu();
+}
+
+function trayMenu() {
   tray.setContextMenu(Menu.buildFromTemplate([
     { label: "Abrir webphone", click: () => { win.show(); win.focus(); } },
     { label: "Trocar servidor / conta…", click: () => { win.show(); win.loadFile(path.join(__dirname, "setup.html")); } },
     { type: "separator" },
-    { label: "Iniciar com o Windows", type: "checkbox", checked: app.getLoginItemSettings().openAtLogin,
-      click: (m) => app.setLoginItemSettings({ openAtLogin: m.checked, args: ["--hidden"] }) },
+    { label: "Iniciar com o Windows", type: "checkbox", checked: app.getLoginItemSettings({ args: ["--hidden"] }).openAtLogin,
+      click: (m) => setAutostart(m.checked) },
     { label: "Sair", click: () => { quitting = true; app.quit(); } },
   ]));
+}
+
+ipcMain.handle("autostart", (_e, on) => {
+  if (typeof on === "boolean") setAutostart(on);
+  return app.getLoginItemSettings({ args: ["--hidden"] }).openAtLogin;
+});
+
+function createTray() {
+  tray = new Tray(nativeImage.createFromPath(ICON).resize({ width: 16, height: 16 }));
+  tray.setToolTip(`UPDOWN Webphone ${app.getVersion()}`); // versão visível: confere se a atualização entrou
+  trayMenu();
   tray.on("click", () => { win.isVisible() ? win.focus() : win.show(); });
 }
 

@@ -110,7 +110,10 @@ async function wpStart() {
   WP.ua.on("registrationFailed", (e) => wpStatus(`Falha: ${e.cause}`, "bad"));
   WP.ua.on("newRTCSession", ({ session, originator, request }) => {
     const incoming = originator === "remote";
-    if (incoming && (WP.session || wpPrefs().dnd)) { // ocupado ou não perturbe
+    // não perturbe só recusa ligação externa: porteiro, ramais e monitoria sempre tocam
+    const external = incoming && !wpIntercom(session.remote_identity.uri.user)
+      && (request.getHeader("X-PABX-Origin") === "external" || (WP.cfg?.custom && !WP.cfg.gateway));
+    if (incoming && (WP.session || (external && wpPrefs().dnd))) { // ocupado ou não perturbe
       session.terminate({ status_code: 486, reason_phrase: "Busy Here" });
       if (WP.cfg?.custom) wpLocalHistory({ direction: "in", missed: true, number: session.remote_identity.uri.user, name: session.remote_identity.display_name });
       return;
@@ -368,6 +371,10 @@ async function wpFillSettings() {
   if (WP_LOCAL || !state.token) f.elements.mode.value = "custom"; // sem login UPDOWN só existe a conta de outro PABX
   f.elements.dnd.checked = !!prefs.dnd;
   f.elements.autoAnswer.checked = !!prefs.autoAnswer;
+  if (window.PabxNative?.autostart) { // só no app do Windows
+    wp$("wp-autostart").classList.remove("hidden");
+    PabxNative.autostart().then((on) => { f.elements.autostart.checked = on; }).catch(() => {});
+  }
   f.classList.toggle("is-custom", f.elements.mode.value === "custom");
   wp$("wp-gw-status").textContent = "";
   f.elements.password.placeholder = "";
@@ -408,6 +415,7 @@ async function wpSaveSettings(ev) {
   }
   if (state.token && !(acc.mode === "custom" && !acc.ws)) api("DELETE", "/webphone/gateway", undefined, { tenant: false }).catch(() => {});
   localStorage.setItem(WP_ACC_KEY, JSON.stringify(acc));
+  if (window.PabxNative?.autostart) PabxNative.autostart(f.elements.autostart.checked).catch(() => {});
   localStorage.setItem(WP_PREFS_KEY, JSON.stringify({ mic: v("mic"), speaker: v("speaker"), dnd: f.elements.dnd.checked, autoAnswer: f.elements.autoAnswer.checked }));
   toast("Configurações salvas");
   wpStop();

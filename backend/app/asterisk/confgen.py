@@ -203,7 +203,8 @@ def _gateway_dialplan(gw: SipGateway, slug: str, intercoms: list[Intercom]) -> s
         " same => n,Hangup()",
         "",
         f"[gw-in-{gw.id}]",
-        f"exten => {any_num},1,Gosub(sub-ext,s,1({gw.endpoint}w,60))",
+        f"exten => {any_num},1,Set(__PABX_EXT=1)",  # vem de fora: o "não perturbe" do webphone vale
+        f" same => n,Gosub(sub-ext,s,1({gw.endpoint}w,60))",
         " same => n,Hangup()",
         "",
     ])

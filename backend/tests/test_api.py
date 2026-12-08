@@ -430,13 +430,19 @@ def test_webphone_gateway_other_pbx_without_websocket(client, admin, root):
     from .conftest import TMP
 
     assert client.get("/api/webphone/gateway", headers=admin).json() is None
+    # o administrador cadastra a conta do PABX externo no usuário (painel); o próprio usuário não configura nada
+    uid = client.get("/api/auth/me", headers=admin).json()["id"]
+    url = f"/api/users/{uid}/gateway"
     body = {"host": "pabx.erasoft.local", "username": "206", "password": "s;e@cr#t"}
-    assert client.put("/api/webphone/gateway", json={**body, "password": ""}, headers=admin).status_code == 400  # 1ª vez exige senha
-    assert client.put("/api/webphone/gateway", json={**body, "password": "a\nb"}, headers=admin).status_code == 422  # sem quebra de linha
-    gw = client.put("/api/webphone/gateway", json=body, headers=admin).json()
-    assert gw["sip_username"] == "gw_1w" and gw["sip_password"] and "password" not in gw
+    assert client.put("/api/webphone/gateway", json=body, headers=admin).status_code == 405  # configuração manual saiu do app
+    assert client.put(url, json={**body, "password": ""}, headers=admin).status_code == 400  # 1ª vez exige senha
+    assert client.put(url, json={**body, "password": "a\nb"}, headers=admin).status_code == 422  # sem quebra de linha
+    out = client.put(url, json=body, headers=admin).json()
+    assert out["username"] == "206" and "password" not in out and "sip_password" not in out
     # salvar de novo sem senha mantém a atual
-    client.put("/api/webphone/gateway", json={**body, "password": "", "port": 5070}, headers=admin)
+    client.put(url, json={**body, "password": "", "port": 5070}, headers=admin)
+    gw = client.get("/api/webphone/gateway", headers=admin).json()  # o webphone do usuário puxa ao entrar
+    assert gw["sip_username"] == "gw_1w" and gw["sip_password"] and gw["port"] == 5070
 
     pjsip = (TMP / "conf" / "pjsip_pabx.conf").read_text()
     dp = (TMP / "conf" / "extensions_pabx.conf").read_text()
@@ -467,5 +473,7 @@ def test_webphone_gateway_other_pbx_without_websocket(client, admin, root):
     # monitoria alcança a ligação de quem usa o outro PABX (sem Asterisk no teste: passa a checagem e dá 503)
     assert client.post("/api/live/spy", json={"channel": "PJSIP/gw_1w-0000000a"}, headers=admin).status_code == 503
     assert client.post("/api/live/spy", json={"channel": "PJSIP/gw_99w-0000000a"}, headers=admin).status_code == 403
-    assert client.delete("/api/webphone/gateway", headers=admin).status_code == 204
+    assert client.put(f"/api/users/{uid}/gateway", json=body, headers=root).status_code == 200  # superadmin também cadastra
+    assert client.delete(url, headers=admin).status_code == 204
+    assert client.get("/api/webphone/gateway", headers=admin).json() is None
     assert "gw_1" not in (TMP / "conf" / "pjsip_pabx.conf").read_text()

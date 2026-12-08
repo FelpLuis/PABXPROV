@@ -1,14 +1,8 @@
 // UPDOWN Webphone para Windows: janela própria com o /webphone do servidor PABX.
 // Traz o próprio motor de navegador (não depende do Chrome instalado).
-const { app, BrowserWindow, Tray, Menu, Notification, dialog, ipcMain, session, nativeImage, protocol, net, screen } = require("electron");
+const { app, BrowserWindow, Tray, Menu, Notification, dialog, ipcMain, session, nativeImage, screen } = require("electron");
 const fs = require("fs");
 const path = require("path");
-const { pathToFileURL } = require("url");
-
-// Webphone embutido (cópia do frontend em ./web) para usar com outros PABX, sem servidor UPDOWN: app://local/webphone
-const WEB = path.join(__dirname, "web");
-const LOCAL_URL = "app://local/webphone";
-protocol.registerSchemesAsPrivileged([{ scheme: "app", privileges: { standard: true, secure: true, supportFetchAPI: true, corsEnabled: true } }]);
 
 const ICON = path.join(__dirname, "icon.png");
 const CONFIG = () => path.join(app.getPath("userData"), "config.json");
@@ -32,19 +26,9 @@ function normalizeServer(raw) {
 
 function openWebphone() {
   const cfg = loadConfig();
-  if (cfg.local) return win.loadURL(LOCAL_URL).catch(() => {});
-  if (!cfg.server) return win.loadFile(path.join(__dirname, "setup.html"));
+  // o antigo modo "outro PABX" sem servidor saiu: a conta vem do login no servidor UPDOWN
+  if (!cfg.server || cfg.local) return win.loadFile(path.join(__dirname, "setup.html"));
   win.loadURL(`${cfg.server}/webphone`).catch(() => {});
-}
-
-function serveLocal(request) {
-  let p = decodeURIComponent(new URL(request.url).pathname);
-  if (p === "/" || p === "/webphone") p = "/index.html";
-  else if (p.startsWith("/static/")) p = p.slice("/static".length);
-  else if (p.startsWith("/api/")) return new Response("", { status: 404 }); // sem servidor UPDOWN no modo local
-  const file = path.normalize(path.join(WEB, p));
-  if (!file.startsWith(WEB + path.sep)) return new Response("", { status: 403 });
-  return net.fetch(pathToFileURL(file).toString());
 }
 
 // compacto para discar/falar; maior só quando chega a imagem do porteiro
@@ -121,16 +105,6 @@ function createTray() {
 app.on("certificate-error", (event, _wc, url, _error, cert, callback) => {
   const cfg = loadConfig();
   const host = new URL(url).host;
-  if (cfg.local) { // outro PABX: confirma por host na primeira conexão (WebSocket wss com certificado próprio)
-    event.preventDefault();
-    const known = (cfg.fingerprints || {})[host];
-    if (known) return callback(known === cert.fingerprint);
-    const ok = dialog.showMessageBoxSync(win, { type: "question", buttons: ["Confiar", "Cancelar"], defaultId: 1, cancelId: 1,
-      title: "Confirmar certificado do PABX", message: `O PABX ${host} usa um certificado próprio.`,
-      detail: `Impressão digital:\n\n${cert.fingerprint}\n\nEla será lembrada e qualquer mudança será bloqueada.` }) === 0;
-    if (ok) saveConfig({ ...cfg, fingerprints: { ...(cfg.fingerprints || {}), [host]: cert.fingerprint } });
-    return callback(ok);
-  }
   if (!cfg.server || host !== new URL(cfg.server).host) return callback(false);
   event.preventDefault();
   if (cfg.fingerprint === cert.fingerprint) return callback(true);
@@ -155,10 +129,6 @@ ipcMain.handle("save-server", (_e, raw) => {
   openWebphone();
   return server;
 });
-ipcMain.handle("use-local", () => {
-  saveConfig({ ...loadConfig(), local: true });
-  openWebphone();
-});
 ipcMain.handle("current-server", () => loadConfig().server || "");
 
 ipcMain.on("incoming", (_e, who) => {
@@ -176,12 +146,11 @@ if (!app.requestSingleInstanceLock()) {
 } else {
   app.on("second-instance", () => { if (win) { win.show(); win.focus(); } });
   app.whenReady().then(() => {
-    protocol.handle("app", serveLocal);
     app.setAppUserModelId("br.com.updown.webphone");
     // microfone, câmera e notificações só para o servidor configurado
     session.defaultSession.setPermissionRequestHandler((wc, permission, cb) => {
       const server = loadConfig().server;
-      const fromServer = (server && wc.getURL().startsWith(server)) || wc.getURL().startsWith("app://local/");
+      const fromServer = (server && wc.getURL().startsWith(server));
       cb(fromServer && ["media", "notifications", "audioCapture", "videoCapture"].includes(permission));
     });
     createWindow();

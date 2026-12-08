@@ -7,9 +7,7 @@ set -euo pipefail
 cd "$(dirname "$0")"
 ANDROID_JAR=/usr/lib/android-sdk/platforms/android-23/android.jar
 VERSION="$(sed -n 's/.*android:versionName="\([^"]*\)".*/\1/p' AndroidManifest.xml)"
-rm -rf gen obj out assets && mkdir -p gen obj out dist assets
-# webphone embutido para o modo "outro PABX" (sem servidor UPDOWN)
-cp -r ../../frontend assets/web
+rm -rf gen obj out assets && mkdir -p gen obj out dist  # o webphone vem do servidor UPDOWN
 
 # ícones a partir do ícone do app
 python3 - <<'PY'
@@ -23,7 +21,7 @@ PY
 if [ ! -f release.keystore ]; then
   PASS="$(openssl rand -hex 16)"
   keytool -genkeypair -keystore release.keystore -storepass "$PASS" -keypass "$PASS" -alias updown \
-    -keyalg RSA -keysize 3072 -validity 10000 -dname "CN=UPDOWN Internet, O=UPDOWN, C=BR" >/dev/null 2>&1
+    -keyalg RSA -keysize 3072 -validity 10000 -dname "CN=UPDOWN INTERNET, O=UPDOWN, C=BR" >/dev/null 2>&1
   printf 'storePassword=%s\n' "$PASS" > keystore.properties
   chmod 600 release.keystore keystore.properties
   echo "Nova chave de assinatura criada em apps/android/release.keystore (guarde com segurança)."
@@ -36,7 +34,7 @@ javac -nowarn -encoding UTF-8 -source 8 -target 8 -bootclasspath "$ANDROID_JAR" 
   | { grep -v "^warning\|^Note\|bootstrap class path" || true; }
 [ "${PIPESTATUS[0]}" -eq 0 ] || { echo "ERRO: falha ao compilar o Java" >&2; exit 1; }
 dalvik-exchange --dex --output=out/classes.dex obj
-aapt package -f -M AndroidManifest.xml -S res -A assets -I "$ANDROID_JAR" -F out/unsigned.apk
+aapt package -f -M AndroidManifest.xml -S res -I "$ANDROID_JAR" -F out/unsigned.apk
 [ -s out/classes.dex ] || { echo "ERRO: classes.dex não foi gerado" >&2; exit 1; }
 (cd out && aapt add unsigned.apk classes.dex >/dev/null)
 zipalign -f -p 4 out/unsigned.apk out/aligned.apk

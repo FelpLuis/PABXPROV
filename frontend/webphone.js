@@ -1,19 +1,16 @@
-/* Webphone (JsSIP + WebRTC). Conta "UPDOWN" (automática, pelo painel) ou conta SIP de outro PABX via WebSocket (WSS),
-   como num softphone (3CX/MicroSIP): servidor, usuário, senha, STUN/TURN, DTMF, microfone/alto-falante, não perturbe,
-   atendimento automático, transferência e histórico. */
+/* Webphone (JsSIP + WebRTC). A conta vem do painel ao fazer login: o ramal UPDOWN do usuário ou, se o administrador
+   cadastrou, a conta dele em outro PABX (ex.: Erasoft), que o servidor registra e faz a ponte. No app só ficam
+   microfone/alto-falante, não perturbe, atendimento automático, transferência e histórico. */
 "use strict";
 
 const WP = { ua: null, cfg: null, session: null, error: "", muted: false, held: false, timer: null, ring: null };
 const wp$ = (id) => document.getElementById(id);
-const WP_ACC_KEY = "pabx_wp_account";   // conta SIP (fica só neste dispositivo)
 const WP_PREFS_KEY = "pabx_wp_prefs";   // microfone, alto-falante, não perturbe, atendimento automático
 const WP_HIST_KEY = "pabx_wp_history";  // histórico local (contas de outros PABX)
 
 const wpLoad = (k, d) => { try { return { ...d, ...JSON.parse(localStorage.getItem(k) || "{}") }; } catch { return d; } };
-const wpAccount = () => wpLoad(WP_ACC_KEY, { mode: "updown" });
 const wpPrefs = () => wpLoad(WP_PREFS_KEY, {});
-// sem WebSocket = conta de PABX sem WSS (ex.: Erasoft): o servidor UPDOWN registra nela e faz a ponte
-const wpCustom = () => { const a = wpAccount(); return a.mode === "custom" && a.user && (a.ws || a.domain) ? a : null; };
+localStorage.removeItem("pabx_wp_account"); // conta manual das versões antigas (podia guardar senha)
 
 function wpStatus(text, cls = "") {
   wp$("wp-status").textContent = text;
@@ -47,44 +44,27 @@ async function wpMedia() {
 }
 
 async function wpStart() {
-  const custom = wpCustom();
   if (WP.ua || WP.starting || !window.JsSIP) return;
-  if (!custom && !state.token) { if (WP_ONLY) logout(); return; } // conta UPDOWN exige login no painel
+  if (!state.token) { if (WP_ONLY) logout(); return; } // a conta vem do login no painel
   if (!WP_ONLY && WP.standaloneOpen) return wpStatus("Em outra janela", "away");
   WP.starting = true;
   wp$("wp-fab").classList.remove("hidden");
-  let socketUrl;
-  if (custom && !custom.ws) {
-    try {
-      if (!state.token) throw new Error("Para PABX sem WebSocket, entre com sua conta UPDOWN");
-      const g = await api("GET", "/webphone/gateway", undefined, { tenant: false });
-      if (!g) throw new Error("Abra Ajustes e salve a conta SIP novamente");
-      WP.cfg = { custom: true, gateway: true, domain: g.domain, number: custom.user, display_name: custom.display || custom.user,
-        password: g.sip_password, username: g.sip_username, ice: custom.ice, dtmf: custom.dtmf || "RFC2833", intercoms: g.intercoms || [] };
-    } catch (e) {
-      WP.starting = false;
-      WP.error = e.message;
-      return wpStatus("Indisponível", "bad");
-    }
-    socketUrl = `${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/api/webphone/ws?token=${encodeURIComponent(state.token)}`;
-  } else if (custom) {
-    WP.cfg = { custom: true, domain: custom.domain || new URL(custom.ws).hostname, number: custom.user, display_name: custom.display || custom.user,
-      password: custom.password, username: custom.user, authUser: custom.authUser, ice: custom.ice, dtmf: custom.dtmf || "RFC2833", intercoms: [] };
-    socketUrl = custom.ws;
-  } else {
-    try {
-      WP.cfg = await api("GET", "/webphone/config", undefined, { tenant: false });
-    } catch (e) {
-      WP.starting = false;
-      WP.error = e.message;
-      wpStatus("Indisponível", "bad");
-      wp$("wp-me").textContent = "Webphone";
-      wp$("wp-status").title = e.message;
-      return;
-    }
-    WP.cfg.dtmf = "RFC2833";
-    socketUrl = `${location.protocol === "https:" ? "wss" : "ws"}://${location.host}${WP.cfg.ws_path}?token=${encodeURIComponent(state.token)}`;
+  try {
+    // PABX externo cadastrado no usuário (painel › Usuários): o servidor registra nele e faz a ponte
+    const g = await api("GET", "/webphone/gateway", undefined, { tenant: false });
+    WP.cfg = g ? { custom: true, gateway: true, domain: g.domain, number: g.username, display_name: g.display_name || g.username,
+      password: g.sip_password, username: g.sip_username, ws_path: g.ws_path, intercoms: g.intercoms || [] }
+      : await api("GET", "/webphone/config", undefined, { tenant: false });
+  } catch (e) {
+    WP.starting = false;
+    WP.error = e.message;
+    wpStatus("Indisponível", "bad");
+    wp$("wp-me").textContent = "Webphone";
+    wp$("wp-status").title = e.message;
+    return;
   }
+  WP.cfg.dtmf = "RFC2833";
+  const socketUrl = `${location.protocol === "https:" ? "wss" : "ws"}://${location.host}${WP.cfg.ws_path}?token=${encodeURIComponent(state.token)}`;
   WP.error = "";
   const c = WP.cfg;
   wp$("wp-me").textContent = c.display_name === `Ramal ${c.number}` || c.display_name === c.number ? `Ramal ${c.number}` : `${c.display_name} · ${c.number}`;
@@ -112,7 +92,7 @@ async function wpStart() {
     const incoming = originator === "remote";
     // não perturbe só recusa ligação externa: porteiro, ramais e monitoria sempre tocam
     const external = incoming && !wpIntercom(session.remote_identity.uri.user)
-      && (request.getHeader("X-PABX-Origin") === "external" || (WP.cfg?.custom && !WP.cfg.gateway));
+      && request.getHeader("X-PABX-Origin") === "external";
     if (incoming && (WP.session || (external && wpPrefs().dnd))) { // ocupado ou não perturbe
       session.terminate({ status_code: 486, reason_phrase: "Busy Here" });
       if (WP.cfg?.custom) wpLocalHistory({ direction: "in", missed: true, number: session.remote_identity.uri.user, name: session.remote_identity.display_name });
@@ -370,23 +350,17 @@ async function wpGatewayCheck() {
 
 async function wpFillSettings() {
   const f = wp$("wp-settings");
-  const acc = wpAccount(), prefs = wpPrefs();
-  ["mode", "ws", "domain", "user", "authUser", "password", "display", "ice", "dtmf"].forEach((k) => { if (f.elements[k]) f.elements[k].value = acc[k] || (k === "mode" ? "updown" : k === "dtmf" ? "RFC2833" : ""); });
-  if (WP_LOCAL || !state.token) f.elements.mode.value = "custom"; // sem login UPDOWN só existe a conta de outro PABX
+  const prefs = wpPrefs();
   f.elements.dnd.checked = !!prefs.dnd;
   f.elements.autoAnswer.checked = !!prefs.autoAnswer;
   if (window.PabxNative?.autostart) { // só no app do Windows
     wp$("wp-autostart").classList.remove("hidden");
     PabxNative.autostart().then((on) => { f.elements.autostart.checked = on; }).catch(() => {});
   }
-  f.classList.toggle("is-custom", f.elements.mode.value === "custom");
   wp$("wp-gw-status").textContent = "";
-  f.elements.password.placeholder = "";
-  if (acc.mode === "custom" && !acc.ws && state.token) {
+  if (WP.cfg?.gateway) { // conta definida pelo administrador no painel
     wpGatewayCheck().then((g) => {
-      if (!g) return;
-      wp$("wp-gw-status").textContent = `Conexão pelo servidor UPDOWN · registro no PABX: ${g.status}`;
-      f.elements.password.placeholder = "(mantida)";
+      if (g) wp$("wp-gw-status").textContent = `PABX externo: ${g.username}@${g.host} · registro: ${g.status}`;
     });
   }
   let devices = [];
@@ -401,24 +375,6 @@ async function wpFillSettings() {
 async function wpSaveSettings(ev) {
   ev.preventDefault();
   const f = wp$("wp-settings"), v = (k) => f.elements[k].value.trim();
-  const acc = { mode: v("mode") };
-  if (acc.mode === "custom") {
-    Object.assign(acc, { ws: v("ws"), domain: v("domain"), user: v("user"), authUser: v("authUser"), password: f.elements.password.value, display: v("display"), ice: v("ice"), dtmf: v("dtmf") });
-    if (!acc.user) return toast("Informe o usuário SIP", true);
-    if (acc.ws && !/^wss?:\/\/.+/i.test(acc.ws)) return toast("WebSocket deve começar com wss:// (ou deixe vazio)", true);
-    if (!acc.ws) { // PABX sem WebSocket: o servidor UPDOWN guarda a conta e registra nela
-      if (!state.token) return toast("Para PABX sem WebSocket, entre com sua conta UPDOWN (o servidor faz a ponte)", true);
-      const [, host, port] = acc.domain.match(/^([^:\s]+)(?::(\d+))?$/) || [];
-      if (!host) return toast("Informe o domínio SIP (ex.: pabx.empresa.com.br ou pabx.empresa.com.br:5060)", true);
-      try {
-        await api("PUT", "/webphone/gateway", { host, port: Number(port || 5060), username: acc.user, auth_username: acc.authUser || null,
-          password: acc.password, display_name: acc.display || null }, { tenant: false });
-      } catch (e) { return toast(e.message, true); }
-      acc.password = ""; // a senha fica só no servidor
-    }
-  }
-  if (state.token && !(acc.mode === "custom" && !acc.ws)) api("DELETE", "/webphone/gateway", undefined, { tenant: false }).catch(() => {});
-  localStorage.setItem(WP_ACC_KEY, JSON.stringify(acc));
   if (window.PabxNative?.autostart) PabxNative.autostart(f.elements.autostart.checked).catch(() => {});
   localStorage.setItem(WP_PREFS_KEY, JSON.stringify({ mic: v("mic"), speaker: v("speaker"), dnd: f.elements.dnd.checked, autoAnswer: f.elements.autoAnswer.checked }));
   toast("Configurações salvas");
@@ -444,7 +400,6 @@ function wpInit() {
   wp$("wp").dataset.tab = "keys";
   document.querySelectorAll("[data-wptab]").forEach((b) => (b.onclick = () => wpTab(b.dataset.wptab)));
   wp$("wp-settings").onsubmit = wpSaveSettings;
-  wp$("wp-settings").elements.mode.onchange = (e) => wp$("wp-settings").classList.toggle("is-custom", e.target.value === "custom");
   wp$("wp-popout").onclick = () => {
     const w = window.open("/webphone", "updown-webphone", "width=340,height=600");
     if (w) w.focus();
@@ -547,9 +502,4 @@ function wpInit() {
   addEventListener("beforeunload", () => WP.ua && WP.ua.stop());
 }
 wpInit();
-if (WP_LOCAL) wp$("wp-settings").elements.mode.querySelector('[value="updown"]').remove(); // app sem servidor UPDOWN
-if (document.body.classList.contains("wp-guest") && !wpCustom()) { // primeira vez com outro PABX: abre a configuração
-  wp$("wp-settings").elements.mode.value = "custom";
-  wpTab("settings");
-}
-if ((state.token && state.user) || (WP_ONLY && wpCustom())) wpStart();
+if (state.token && state.user) wpStart();

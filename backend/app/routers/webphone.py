@@ -92,17 +92,17 @@ def get_gateway(user: User = Depends(get_current_user), db: Session = Depends(ge
     return _gateway_out(gw, db) if gw else None
 
 
-@router.put("/gateway")
-def save_gateway(data: GatewayIn, background: BackgroundTasks, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
-    """Como no MicroSIP/3CX: só domínio, usuário e senha. O servidor registra a conta e faz a ponte com o webphone."""
-    tenant_id = user.tenant_id or (db.get(Extension, user.extension_id).tenant_id if user.extension_id else None)
+def save_user_gateway(target: User, data: GatewayIn, db: Session) -> SipGateway:
+    """Conta do PABX externo do usuário, cadastrada no painel (como no MicroSIP/3CX: domínio, usuário e senha).
+    O servidor registra nela e faz a ponte com o webphone; o usuário só faz login no app."""
+    tenant_id = target.tenant_id or (db.get(Extension, target.extension_id).tenant_id if target.extension_id else None)
     if not tenant_id:
-        raise HTTPException(400, "Usuário sem empresa: entre com um usuário de empresa para usar outro PABX")
-    gw = _my_gateway(user, db)
+        raise HTTPException(400, "Usuário sem empresa não pode usar outro PABX")
+    gw = _my_gateway(target, db)
     if not gw and not data.password:
-        raise HTTPException(400, "Informe a senha da conta SIP")
+        raise HTTPException(400, "Informe a senha da conta SIP do PABX externo")
     if not gw:
-        gw = SipGateway(user_id=user.id, tenant_id=tenant_id, secret=generate_secret(24))
+        gw = SipGateway(user_id=target.id, tenant_id=tenant_id, secret=generate_secret(24))
         db.add(gw)
     values = data.model_dump()
     if password := values.pop("password"):
@@ -110,17 +110,15 @@ def save_gateway(data: GatewayIn, background: BackgroundTasks, user: User = Depe
     for k, v in values.items():
         setattr(gw, k, v)
     db.commit()
-    background.add_task(apply_config_sync)
-    return _gateway_out(gw, db)
+    return gw
 
 
-@router.delete("/gateway", status_code=204)
-def delete_gateway(background: BackgroundTasks, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
-    gw = _my_gateway(user, db)
+def delete_user_gateway(target: User, db: Session) -> bool:
+    gw = _my_gateway(target, db)
     if gw:
         db.delete(gw)
         db.commit()
-        background.add_task(apply_config_sync)
+    return bool(gw)
 
 
 @router.get("/digits/{linkedid}")

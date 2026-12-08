@@ -58,7 +58,6 @@
         <label>Senha<input name="password" type="password" required autocomplete="current-password" placeholder="••••••••"></label>
         <button class="btn primary block" type="submit">Entrar</button>
         <p id="login-error" class="error" role="alert"></p>
-        <button type="button" class="btn ghost small hidden" id="wp-guest">Usar o webphone com outro PABX (conta SIP)</button>
         <p class="muted" id="login-support" style="font-size:12px;margin:0"></p>
       </form>
     </section>
@@ -122,16 +121,7 @@
         <button class="wp-call-big" id="wp-call-big" aria-label="Ligar"><svg class="icon lg"><use href="#i-phone"/></svg></button>
         <div id="wp-history" class="wp-history hidden"></div>
         <form id="wp-settings" class="wp-settings hidden" autocomplete="off">
-          <label>Conta<select name="mode"><option value="updown">PABX UPDOWN (automático)</option><option value="custom">Conta SIP de outro PABX</option></select></label>
-          <div class="wp-custom">
-            <label>Domínio SIP <span class="help">(servidor ou servidor:porta, como no MicroSIP)</span><input name="domain" placeholder="pabx.exemplo.com"></label>
-            <div class="wp-2"><label>Usuário<input name="user" placeholder="1001"></label><label>Usuário de autenticação<input name="authUser" placeholder="(igual ao usuário)"></label></div>
-            <div class="wp-2"><label>Senha<input name="password" type="password"></label><label>Nome de exibição<input name="display"></label></div>
-            <label>STUN/TURN <span class="help">(opcional, ex.: stun:stun.l.google.com:19302)</span><input name="ice"></label>
-            <label>Servidor WebSocket <span class="help">(opcional; vazio = o servidor UPDOWN conecta no PABX por SIP comum)</span><input name="ws" placeholder="wss://pabx.exemplo.com:8089/ws"></label>
-            <div id="wp-gw-status" class="help"></div>
-            <label>DTMF<select name="dtmf"><option value="RFC2833">RFC2833 (padrão)</option><option value="INFO">SIP INFO</option></select></label>
-          </div>
+          <div id="wp-gw-status" class="help"></div>
           <div class="wp-2"><label>Microfone<select name="mic"></select></label><label>Alto-falante<select name="speaker"></select></label></div>
           <label class="check"><input type="checkbox" name="dnd"> Não perturbe (recusa ligações externas; porteiro e ramais continuam tocando)</label>
           <label class="check"><input type="checkbox" name="autoAnswer"> Atender automaticamente</label>

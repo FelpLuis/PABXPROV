@@ -1,18 +1,22 @@
 """Webphone no navegador: configuração SIP do usuário e túnel WebSocket até o Asterisk."""
 import asyncio
 import logging
+import re
+from typing import Literal
 
 import websockets
-from fastapi import APIRouter, Depends, HTTPException, WebSocket, WebSocketDisconnect
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, WebSocket, WebSocketDisconnect
+from pydantic import BaseModel, Field
 from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
 
-from ..asterisk.service import CALL_DIGITS
+from ..asterisk.ami import get_ami
+from ..asterisk.service import CALL_DIGITS, apply_config_sync
 from ..config import get_settings
 from ..db import SessionLocal, get_db
-from ..models import CallRecord, Extension, Intercom, Tenant, User
+from ..models import CallRecord, Extension, Intercom, SipGateway, Tenant, User
 from .calls import agent_channel_prefixes
-from ..security import get_current_user, ip_allowed, user_from_token
+from ..security import generate_secret, get_current_user, ip_allowed, user_from_token
 
 log = logging.getLogger("pabx.webphone")
 router = APIRouter(prefix="/webphone", tags=["webphone"])
@@ -39,6 +43,81 @@ def webphone_config(user: User = Depends(get_current_user), db: Session = Depend
         "ws_path": "/api/webphone/ws",
         "intercoms": [{"number": i.number, "name": i.name, "door_code": i.door_code or ""} for i in intercoms],
     }
+
+
+SIP_ID = r"^[A-Za-z0-9_.+*#-]+$"
+
+
+class GatewayIn(BaseModel):
+    host: str = Field(min_length=1, max_length=120, pattern=r"^[A-Za-z0-9.-]+$")
+    port: int = Field(5060, ge=1, le=65535)
+    transport: Literal["udp", "tcp"] = "udp"
+    username: str = Field(min_length=1, max_length=80, pattern=SIP_ID)
+    auth_username: str | None = Field(None, max_length=80, pattern=r"^[A-Za-z0-9_.+*#-]*$")
+    password: str = Field("", max_length=120, pattern=r"^[^\r\n]*$")  # vazio = manter a atual
+    display_name: str | None = Field(None, max_length=80)
+
+
+def _gateway_out(gw: SipGateway) -> dict:
+    """Dados da conta externa (sem a senha dela) + credenciais do endpoint WebRTC do próprio usuário."""
+    status = "desconhecido"
+    ami = get_ami()
+    if ami and ami.connected:
+        try:
+            out = ami.run_sync(ami.command(f"pjsip show registration {gw.endpoint}"), timeout=3)
+            m = re.search(r"\b(Registered|Unregistered|Rejected|Stopped)\b", out or "")
+            status = {"Registered": "registrado", "Rejected": "recusado (usuário/senha)", "Unregistered": "não registrado",
+                      "Stopped": "parado"}.get(m.group(1), "desconhecido") if m else "aguardando"
+        except Exception:  # noqa: BLE001 - status é só informativo
+            pass
+    return {
+        "host": gw.host, "port": gw.port, "transport": gw.transport, "username": gw.username,
+        "auth_username": gw.auth_username or "", "display_name": gw.display_name or "", "status": status,
+        "sip_username": gw.endpoint + "w", "sip_password": gw.secret,
+        "domain": get_settings().sip_public_host or "pabx", "ws_path": "/api/webphone/ws",
+    }
+
+
+def _my_gateway(user: User, db: Session) -> SipGateway | None:
+    return db.scalar(select(SipGateway).where(SipGateway.user_id == user.id))
+
+
+@router.get("/gateway")
+def get_gateway(user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    """Conta de outro PABX sem WebSocket usada pelo webphone deste usuário (ou null)."""
+    gw = _my_gateway(user, db)
+    return _gateway_out(gw) if gw else None
+
+
+@router.put("/gateway")
+def save_gateway(data: GatewayIn, background: BackgroundTasks, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    """Como no MicroSIP/3CX: só domínio, usuário e senha. O servidor registra a conta e faz a ponte com o webphone."""
+    tenant_id = user.tenant_id or (db.get(Extension, user.extension_id).tenant_id if user.extension_id else None)
+    if not tenant_id:
+        raise HTTPException(400, "Usuário sem empresa: entre com um usuário de empresa para usar outro PABX")
+    gw = _my_gateway(user, db)
+    if not gw and not data.password:
+        raise HTTPException(400, "Informe a senha da conta SIP")
+    if not gw:
+        gw = SipGateway(user_id=user.id, tenant_id=tenant_id, secret=generate_secret(24))
+        db.add(gw)
+    values = data.model_dump()
+    if password := values.pop("password"):
+        gw.password = password
+    for k, v in values.items():
+        setattr(gw, k, v)
+    db.commit()
+    background.add_task(apply_config_sync)
+    return _gateway_out(gw)
+
+
+@router.delete("/gateway", status_code=204)
+def delete_gateway(background: BackgroundTasks, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    gw = _my_gateway(user, db)
+    if gw:
+        db.delete(gw)
+        db.commit()
+        background.add_task(apply_config_sync)
 
 
 @router.get("/digits/{linkedid}")

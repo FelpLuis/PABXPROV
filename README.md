@@ -156,12 +156,17 @@ Sem esses arquivos o restante do call flow funciona normalmente — apenas o val
 ## Webphone configurável (também para outros PABX)
 
 Aba ⚙ do webphone, como num softphone (3CX/MicroSIP):
-- **Conta:** "PABX UPDOWN" (automático, pelo login do painel) ou **"Conta SIP de outro PABX"**: servidor WebSocket
-  (`wss://…`), domínio, usuário, usuário de autenticação, senha, nome de exibição, STUN/TURN e DTMF (RFC2833/INFO).
+- **Conta:** "PABX UPDOWN" (automático, pelo login do painel) ou **"Conta SIP de outro PABX"**: domínio
+  (`servidor` ou `servidor:porta`), usuário, usuário de autenticação, senha, nome de exibição, STUN/TURN, DTMF e,
+  opcional, servidor WebSocket (`wss://…`).
 - **Áudio:** microfone e alto-falante. **Chamadas:** não perturbe e atendimento automático. Durante a ligação: mudo,
   espera, **transferência** (digite o número e toque em transferir) e teclado DTMF.
-- Com outro PABX o histórico fica no próprio aparelho. O outro PABX precisa aceitar SIP por WebSocket/WebRTC
-  (FreePBX, Issabel, Asterisk, Kamailio, 3CX têm essa opção); SIP por UDP puro, como o do MicroSIP, navegador não faz.
+- **Outro PABX sem WebSocket** (ex.: Erasoft): deixe o WebSocket vazio, como no MicroSIP/3CX. Navegador e apps só
+  falam SIP por WebSocket, então o **servidor UPDOWN registra a conta** no outro PABX por SIP comum (UDP 5060) e faz
+  a ponte com o webphone. Exige estar logado no PABX UPDOWN; a senha da conta fica só no servidor. Em ⚙ aparece o
+  estado do registro ("registrado" / "recusado"). O outro PABX precisa alcançar este servidor (UDP 5060 e 10000-20000).
+- Com WebSocket preenchido, o webphone conecta direto no outro PABX (FreePBX, Issabel, Asterisk, 3CX…).
+- Com outro PABX o histórico fica no próprio aparelho.
 - Nos apps Windows/Android a opção **"Usar com outro PABX (conta SIP)"** usa o webphone embutido no app, sem servidor
   UPDOWN e sem login. Certificado próprio do outro PABX: o app Windows pede para confirmar a impressão digital; no
   Android o `wss://` precisa de certificado válido.

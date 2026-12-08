@@ -12,7 +12,8 @@ const WP_HIST_KEY = "pabx_wp_history";  // histórico local (contas de outros PA
 const wpLoad = (k, d) => { try { return { ...d, ...JSON.parse(localStorage.getItem(k) || "{}") }; } catch { return d; } };
 const wpAccount = () => wpLoad(WP_ACC_KEY, { mode: "updown" });
 const wpPrefs = () => wpLoad(WP_PREFS_KEY, {});
-const wpCustom = () => { const a = wpAccount(); return a.mode === "custom" && a.ws && a.user ? a : null; };
+// sem WebSocket = conta de PABX sem WSS (ex.: Erasoft): o servidor UPDOWN registra nela e faz a ponte
+const wpCustom = () => { const a = wpAccount(); return a.mode === "custom" && a.user && (a.ws || a.domain) ? a : null; };
 
 function wpStatus(text, cls = "") {
   wp$("wp-status").textContent = text;
@@ -53,7 +54,20 @@ async function wpStart() {
   WP.starting = true;
   wp$("wp-fab").classList.remove("hidden");
   let socketUrl;
-  if (custom) {
+  if (custom && !custom.ws) {
+    try {
+      if (!state.token) throw new Error("Para PABX sem WebSocket, entre com sua conta UPDOWN");
+      const g = await api("GET", "/webphone/gateway", undefined, { tenant: false });
+      if (!g) throw new Error("Abra Ajustes e salve a conta SIP novamente");
+      WP.cfg = { custom: true, gateway: true, domain: g.domain, number: custom.user, display_name: custom.display || custom.user,
+        password: g.sip_password, username: g.sip_username, ice: custom.ice, dtmf: custom.dtmf || "RFC2833", intercoms: [] };
+    } catch (e) {
+      WP.starting = false;
+      WP.error = e.message;
+      return wpStatus("Indisponível", "bad");
+    }
+    socketUrl = `${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/api/webphone/ws?token=${encodeURIComponent(state.token)}`;
+  } else if (custom) {
     WP.cfg = { custom: true, domain: custom.domain || new URL(custom.ws).hostname, number: custom.user, display_name: custom.display || custom.user,
       password: custom.password, username: custom.user, authUser: custom.authUser, ice: custom.ice, dtmf: custom.dtmf || "RFC2833", intercoms: [] };
     socketUrl = custom.ws;
@@ -87,7 +101,10 @@ async function wpStart() {
     return wpStatus("Configuração inválida", "bad");
   }
   WP.ua.on("connecting", () => wpStatus("Conectando…", "warn"));
-  WP.ua.on("registered", () => wpStatus(wpPrefs().dnd ? "Não perturbe" : "Online", wpPrefs().dnd ? "away" : "ok"));
+  WP.ua.on("registered", () => {
+    wpStatus(wpPrefs().dnd ? "Não perturbe" : "Online", wpPrefs().dnd ? "away" : "ok");
+    if (WP.cfg?.gateway) setTimeout(wpGatewayCheck, 4000); // o webphone entrou no servidor; confere o registro no PABX externo
+  });
   WP.ua.on("unregistered", () => wpStatus("Offline", "bad"));
   WP.ua.on("disconnected", () => wpStatus("Sem conexão", "bad"));
   WP.ua.on("registrationFailed", (e) => wpStatus(`Falha: ${e.cause}`, "bad"));
@@ -160,6 +177,9 @@ function wpAttach(session, incoming, request) {
   if (incoming) wpRing(true);
   if (incoming && window.PabxNative) PabxNative.incoming(String(who || number)); // app Windows/Android: notificação do sistema
   if (incoming && wpPrefs().autoAnswer) setTimeout(() => WP.session === session && wp$("wp-answer").click(), 800);
+  // não espera a coleta de rede (ICE) terminar: em algumas redes ela trava e a ligação nunca sai
+  let iceTimer;
+  session.on("icecandidate", (e) => { clearTimeout(iceTimer); iceTimer = setTimeout(e.ready, 1000); });
   if (session.connection) wpBindMedia(session.connection);
   session.on("peerconnection", (e) => wpBindMedia(e.peerconnection));
   session.on("progress", (e) => {
@@ -335,6 +355,12 @@ async function wpHistory() {
   }).join("") : '<p class="muted" style="text-align:center;margin:8px 0">Nenhuma ligação ainda.</p>';
 }
 
+async function wpGatewayCheck() {
+  const g = await api("GET", "/webphone/gateway", undefined, { tenant: false }).catch(() => null);
+  if (g && g.status !== "registrado" && WP.cfg?.gateway) wpStatus(`PABX externo: ${g.status}`, "warn");
+  return g;
+}
+
 async function wpFillSettings() {
   const f = wp$("wp-settings");
   const acc = wpAccount(), prefs = wpPrefs();
@@ -343,6 +369,15 @@ async function wpFillSettings() {
   f.elements.dnd.checked = !!prefs.dnd;
   f.elements.autoAnswer.checked = !!prefs.autoAnswer;
   f.classList.toggle("is-custom", f.elements.mode.value === "custom");
+  wp$("wp-gw-status").textContent = "";
+  f.elements.password.placeholder = "";
+  if (acc.mode === "custom" && !acc.ws && state.token) {
+    wpGatewayCheck().then((g) => {
+      if (!g) return;
+      wp$("wp-gw-status").textContent = `Conexão pelo servidor UPDOWN · registro no PABX: ${g.status}`;
+      f.elements.password.placeholder = "(mantida)";
+    });
+  }
   let devices = [];
   try { devices = await navigator.mediaDevices.enumerateDevices(); } catch { /* sem permissão */ }
   const opts = (kind, sel) => `<option value="">Padrão do sistema</option>` + devices.filter((d) => d.kind === kind && d.deviceId && d.deviceId !== "default")
@@ -352,15 +387,26 @@ async function wpFillSettings() {
   f.elements.speaker.disabled = !("setSinkId" in HTMLMediaElement.prototype);
 }
 
-function wpSaveSettings(ev) {
+async function wpSaveSettings(ev) {
   ev.preventDefault();
   const f = wp$("wp-settings"), v = (k) => f.elements[k].value.trim();
   const acc = { mode: v("mode") };
   if (acc.mode === "custom") {
     Object.assign(acc, { ws: v("ws"), domain: v("domain"), user: v("user"), authUser: v("authUser"), password: f.elements.password.value, display: v("display"), ice: v("ice"), dtmf: v("dtmf") });
-    if (!/^wss?:\/\/.+/i.test(acc.ws)) return toast("Webphone só conecta por WebSocket (wss://…). Se o PABX não tiver, cadastre-o como tronco no PABX UPDOWN.", true);
     if (!acc.user) return toast("Informe o usuário SIP", true);
+    if (acc.ws && !/^wss?:\/\/.+/i.test(acc.ws)) return toast("WebSocket deve começar com wss:// (ou deixe vazio)", true);
+    if (!acc.ws) { // PABX sem WebSocket: o servidor UPDOWN guarda a conta e registra nela
+      if (!state.token) return toast("Para PABX sem WebSocket, entre com sua conta UPDOWN (o servidor faz a ponte)", true);
+      const [, host, port] = acc.domain.match(/^([^:\s]+)(?::(\d+))?$/) || [];
+      if (!host) return toast("Informe o domínio SIP (ex.: pabx.empresa.com.br ou pabx.empresa.com.br:5060)", true);
+      try {
+        await api("PUT", "/webphone/gateway", { host, port: Number(port || 5060), username: acc.user, auth_username: acc.authUser || null,
+          password: acc.password, display_name: acc.display || null }, { tenant: false });
+      } catch (e) { return toast(e.message, true); }
+      acc.password = ""; // a senha fica só no servidor
+    }
   }
+  if (state.token && !(acc.mode === "custom" && !acc.ws)) api("DELETE", "/webphone/gateway", undefined, { tenant: false }).catch(() => {});
   localStorage.setItem(WP_ACC_KEY, JSON.stringify(acc));
   localStorage.setItem(WP_PREFS_KEY, JSON.stringify({ mic: v("mic"), speaker: v("speaker"), dnd: f.elements.dnd.checked, autoAnswer: f.elements.autoAnswer.checked }));
   toast("Configurações salvas");

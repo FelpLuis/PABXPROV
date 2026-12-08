@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import logging
+import re
 import time
 from datetime import datetime
 from zoneinfo import ZoneInfo
@@ -50,9 +51,10 @@ def _parse_ts(value: str | None) -> datetime | None:
 def infer_direction(channel: str, dstchannel: str, campaign_id: int | None) -> str:
     if campaign_id:
         return "dialer"
-    if channel.startswith("PJSIP/trunk_"):
+    # gw_N- = conta no PABX externo (Erasoft); gw_Nw- é o webphone do usuário, que conta como ramal
+    if channel.startswith("PJSIP/trunk_") or re.match(r"PJSIP/gw_[0-9]+-", channel):
         return "inbound"
-    if dstchannel.startswith("PJSIP/trunk_"):
+    if dstchannel.startswith("PJSIP/trunk_") or re.match(r"PJSIP/gw_[0-9]+-", dstchannel):
         return "outbound"
     return "internal"
 

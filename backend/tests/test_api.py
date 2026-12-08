@@ -452,6 +452,12 @@ def test_webphone_gateway_other_pbx_without_websocket(client, admin, root):
     dp = (TMP / "conf" / "extensions_pabx.conf").read_text()
     assert "Gosub(sub-ext,s,1(acme_1003,30,acme_1003w,gw_1w))" in dp and "exten => 9000,1,Goto(t-acme,9000,1)" in dp
     assert client.get("/api/webphone/gateway", headers=admin).json()["intercoms"][0]["door_code"] == "*1"
+    # ligações pelo Erasoft gravam (empresa e ramal com gravação) e entram como entrada/saída
+    assert "exten => _[*#+0-9a-zA-Z]!,1,Gosub(sub-record-if,s,1(acme,1))" in dp
+    from app.asterisk.service import infer_direction
+    assert infer_direction("PJSIP/gw_1-0000000a", "PJSIP/gw_1w-0000000b", None) == "inbound"
+    assert infer_direction("PJSIP/gw_1w-0000000b", "PJSIP/gw_1-0000000c", None) == "outbound"
+    assert infer_direction("PJSIP/acme_1003-0000000d", "PJSIP/gw_1w-0000000e", None) == "internal"
     # admin com ramal escuta por código, inclusive pelo webphone no outro PABX
     assert "exten => *51003,1,Gosub(sub-spy,s,1(:acme_1003:acme_1003w:gw_1w:,PJSIP/acme_1003:PJSIP/acme_1003w:PJSIP/gw_1w,qES))" in dp
     assert "exten => _*[567]X.,1,GotoIf(${DIALPLAN_EXISTS(t-acme,${EXTEN},1)}?t-acme,${EXTEN},1)" in dp

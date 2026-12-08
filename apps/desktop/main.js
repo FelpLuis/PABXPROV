@@ -32,7 +32,7 @@ function openWebphone() {
 }
 
 // compacto para discar/falar; maior só quando chega a imagem do porteiro
-const SIZES = { compact: [300, 540], video: [420, 760] };
+const SIZES = { compact: [280, 460], video: [420, 760] };
 
 function createWindow() {
   const bounds = loadConfig().bounds || {};

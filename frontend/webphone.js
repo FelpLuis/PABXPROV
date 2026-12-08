@@ -68,7 +68,6 @@ async function wpStart() {
   WP.error = "";
   const c = WP.cfg;
   wp$("wp-me").textContent = c.display_name === `Ramal ${c.number}` || c.display_name === c.number ? `Ramal ${c.number}` : `${c.display_name} · ${c.number}`;
-  wp$("wp-intercoms").innerHTML = c.intercoms.map((i) => `<button class="btn small" data-wpcall="${esc(i.number)}">${ic("door", "sm")}${esc(i.name)}</button>`).join("");
   try {
     WP.ua = new JsSIP.UA({
       sockets: [new JsSIP.WebSocketInterface(socketUrl)], uri: `sip:${c.username}@${c.domain}`, password: c.password,
@@ -496,7 +495,6 @@ function wpInit() {
     WP.session.sendDTMF(code, { transportType: WP.cfg.dtmf, duration: 160, interToneGap: 120 });
     toast("Código de abertura enviado");
   };
-  wp$("wp-intercoms").onclick = (e) => { const b = e.target.closest("[data-wpcall]"); if (b) wpDial(b.dataset.wpcall); };
   // números clicáveis em outras telas (ex.: registro de chamadas)
   document.addEventListener("click", (e) => { const b = e.target.closest("[data-wpdial]"); if (b) wpDial(b.dataset.wpdial); });
   addEventListener("beforeunload", () => WP.ua && WP.ua.stop());

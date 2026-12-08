@@ -512,8 +512,6 @@ input, select, textarea { background: color-mix(in oklab, var(--surface) 70%, tr
 .wp.xfer .wp-xfer { display: flex; }
 html.wp-app .wp.kp.xfer .wp-round > #wp-transfer { display: grid; background: var(--brand-soft); color: var(--accent); }
 html.wp-app .wp.xfer #wp-kp { display: none; }
-.wp-intercoms { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
-.wp-intercoms:empty { display: none; }
 @media (max-width: 720px) {
   .wp { left: 8px; right: 8px; width: auto; }
 }
@@ -596,7 +594,6 @@ body.wp-only .wp-brand img { max-height: 56px; max-width: 240px; }
 .wp-settings input, .wp-settings select { padding: 6px 8px; font-size: 13px; }
 .wp-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
 .wp-settings .btn { margin-top: 2px; }
-.wp-intercoms { margin-top: 6px; }
 .wp-apps { margin-top: 6px; }
 body.wp-only .wp { width: min(320px, 100%); }
 body.wp-only main { padding: 10px; gap: 10px; }
@@ -642,7 +639,6 @@ html.wp-app .wp-head-text span { color: rgba(255, 255, 255, .78); }
 html.wp-app .wp-dot { box-shadow: 0 0 0 2px rgba(255, 255, 255, .5); }
 
 /* atalhos dos interfones */
-html.wp-app .wp-intercoms { order: 1; justify-content: center; margin: 10px 14px 0; }
 
 /* visor do número */
 html.wp-app .wp-dial { order: 2; margin: auto 0 0; padding: 14px 18px 6px; align-items: center; }
@@ -663,7 +659,7 @@ html.wp-app .wp-call-big:active { transform: scale(.93); }
 
 /* Recentes / Ajustes ocupam o meio */
 html.wp-app :is(.wp-history, .wp-settings) { order: 3; flex: 1 1 auto; flex-shrink: 1; max-height: none; min-height: 0; overflow: auto; margin: 10px 0 0; padding: 0 14px 12px; }
-html.wp-app .wp:is([data-tab="history"], [data-tab="settings"]) :is(.wp-dial, .wp-intercoms, .wp-call-big) { display: none; }
+html.wp-app .wp:is([data-tab="history"], [data-tab="settings"]) :is(.wp-dial, .wp-call-big) { display: none; }
 html.wp-app .wp-hist { padding: 10px 8px; border-bottom: 1px solid color-mix(in oklab, var(--glass-border) 60%, transparent); border-radius: 0; }
 html.wp-app .wp-hist-ic { width: 38px; height: 38px; }
 html.wp-app .wp-settings :is(input, select) { padding: 10px; font-size: 15px; }
@@ -678,7 +674,7 @@ html.wp-app .wp-tabs button span { display: block; }
 html.wp-app .wp-tabs button.on { color: var(--accent); background: none; }
 
 /* tela de chamada */
-html.wp-app .wp.in-call :is(.wp-tabs, .wp-intercoms, .wp-apps, .wp-call-big, .wp-history, .wp-settings, .wp-keys, .wp-dial) { display: none; }
+html.wp-app .wp.in-call :is(.wp-tabs, .wp-apps, .wp-call-big, .wp-history, .wp-settings, .wp-keys, .wp-dial) { display: none; }
 html.wp-app .wp.in-call.kp :is(.wp-keys, .wp-dial) { display: grid; }
 html.wp-app .wp.in-call.kp .wp-dial { display: flex; margin: 8px 0 0; }
 html.wp-app .wp.in-call.kp :is(.wp-avatar, .wp-video) { display: none; }
@@ -792,8 +788,6 @@ html.wp-app .login-card .btn { white-space: normal; }
 html.wp-app body.wp-only .wp { overflow-y: auto; }
 html.wp-app .wp-tabs { position: sticky; bottom: 0; z-index: 2; }
 /* atalhos dos interfones compactos */
-html.wp-app .wp-intercoms { margin: 8px 0 0; padding: 0 10px; gap: 5px; }
-html.wp-app .wp-intercoms .btn { padding: 4px 9px; font-size: 12px; }
 @media (max-height: 620px) {
   html.wp-app .wp-dial { padding: 4px 16px 2px; }
   html.wp-app .wp-dial input { font-size: 24px; }
@@ -803,4 +797,17 @@ html.wp-app .wp-intercoms .btn { padding: 4px 9px; font-size: 12px; }
   html.wp-app .wp-call-big { width: 52px; height: 52px; margin: 8px auto 6px; }
   html.wp-app .wp-tabs { margin-top: 6px; padding-top: 4px; }
   html.wp-app .wp-tabs button { padding: 4px 0; }
+}
+
+/* janela compacta (280×460): teclado durante a ligação (DTMF/transferir) cabe sem rolar */
+@media (max-height: 500px) {
+  html.wp-app .wp.in-call.kp .wp-key { width: 40px; height: 40px; font-size: 18px; }
+  html.wp-app .wp.in-call.kp .wp-key small { display: none; }
+  html.wp-app .wp.in-call.kp .wp-keys { gap: 4px 18px; }
+  html.wp-app .wp.in-call.kp .wp-call-info { padding-top: 6px; padding-bottom: 0; }
+  html.wp-app .wp.in-call.kp .wp-incall { gap: 8px; padding-top: 6px; padding-bottom: 10px; }
+  html.wp-app .wp.in-call.kp .wp-peer b { font-size: 16px; }
+  html.wp-app .wp.in-call.kp .wp-peer span { display: none; }
+  html.wp-app .wp.in-call.kp .wp-rbtn::after { display: none; }
+  html.wp-app .wp.in-call.kp .wp-dial { margin-top: 0; height: 38px; }
 }

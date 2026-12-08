@@ -31,6 +31,10 @@ log "Gerando o app Android"
 bash "$SRC_DIR/apps/android/build.sh"
 cp "$(newest "$SRC_DIR"/apps/android/dist/UPDOWN-Webphone-*.apk)" "$DEST/UPDOWN-Webphone.apk"
 
+# o app Windows confere esta versão e se atualiza sozinho (android: só informativo por enquanto)
+WIN_V="$(node -p 'require("'"$SRC_DIR"'/apps/desktop/package.json").version')"
+AND_V="$(sed -n 's/.*android:versionName="\([^"]*\)".*/\1/p' "$SRC_DIR/apps/android/AndroidManifest.xml")"
+printf '{"windows": "%s", "android": "%s"}\n' "$WIN_V" "$AND_V" > "$DEST/versions.json"
 chown -R asterisk:asterisk "$DEST" 2>/dev/null || true
 echo
 echo "Downloads publicados no painel:"

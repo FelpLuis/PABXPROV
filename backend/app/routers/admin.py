@@ -204,7 +204,8 @@ def create_user(data: schemas.UserCreate, user: User = Depends(require_admin), d
 
 @router.put("/users/{user_id}", response_model=schemas.UserOut, tags=["usuários"])
 def update_user(
-    user_id: int, data: schemas.UserUpdate, user: User = Depends(require_admin), db: Session = Depends(get_db)
+    user_id: int, data: schemas.UserUpdate, background: BackgroundTasks,
+    user: User = Depends(require_admin), db: Session = Depends(get_db),
 ):
     target = db.get(User, user_id)
     if not target or (user.role != "superadmin" and target.tenant_id != user.tenant_id):
@@ -213,12 +214,15 @@ def update_user(
     email = data.email.strip().lower()
     if db.scalar(select(User.id).where(User.email == email, User.id != user_id)):
         raise HTTPException(409, "E-mail já cadastrado")
+    relink = target.extension_id != data.extension_id
     for k, v in data.model_dump(exclude={"password", "email"}).items():
         setattr(target, k, v)
     target.email = email
     if data.password:
         target.password_hash = hash_password(data.password)
     db.commit()
+    if relink:
+        schedule_apply(background)  # webphone de "outro PABX" do usuário passa a tocar no novo ramal
     return target
 
 

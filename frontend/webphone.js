@@ -60,7 +60,7 @@ async function wpStart() {
       const g = await api("GET", "/webphone/gateway", undefined, { tenant: false });
       if (!g) throw new Error("Abra Ajustes e salve a conta SIP novamente");
       WP.cfg = { custom: true, gateway: true, domain: g.domain, number: custom.user, display_name: custom.display || custom.user,
-        password: g.sip_password, username: g.sip_username, ice: custom.ice, dtmf: custom.dtmf || "RFC2833", intercoms: [] };
+        password: g.sip_password, username: g.sip_username, ice: custom.ice, dtmf: custom.dtmf || "RFC2833", intercoms: g.intercoms || [] };
     } catch (e) {
       WP.starting = false;
       WP.error = e.message;

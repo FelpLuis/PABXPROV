@@ -782,3 +782,20 @@ html.wp-app .login-card h2 { font-size: 21px; }
 }
 html.wp-app .login { grid-template-columns: minmax(0, 1fr); }
 html.wp-app .login-card .btn { white-space: normal; }
+
+/* nada é cortado: se faltar altura a tela rola e as abas ficam presas embaixo */
+html.wp-app body.wp-only .wp { overflow-y: auto; }
+html.wp-app .wp-tabs { position: sticky; bottom: 0; z-index: 2; }
+/* atalhos dos interfones compactos */
+html.wp-app .wp-intercoms { margin: 8px 0 0; padding: 0 10px; gap: 5px; }
+html.wp-app .wp-intercoms .btn { padding: 4px 9px; font-size: 12px; }
+@media (max-height: 620px) {
+  html.wp-app .wp-dial { padding: 4px 16px 2px; }
+  html.wp-app .wp-dial input { font-size: 24px; }
+  html.wp-app .wp-keys { gap: 7px 20px; margin-top: 2px; }
+  html.wp-app .wp-key { width: 50px; height: 50px; font-size: 20px; }
+  html.wp-app .wp-key small { font-size: 8px; }
+  html.wp-app .wp-call-big { width: 52px; height: 52px; margin: 8px auto 6px; }
+  html.wp-app .wp-tabs { margin-top: 6px; padding-top: 4px; }
+  html.wp-app .wp-tabs button { padding: 4px 0; }
+}

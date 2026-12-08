@@ -386,7 +386,8 @@ function bindLive(el) {
   el.querySelectorAll("[data-spy]").forEach((b) => (b.onclick = () => {
     formModal("Monitorar chamada", [
       { name: "supervisor_extension", label: "Ramal que vai tocar (em branco = o seu)", placeholder: "o ramal vinculado ao seu usuário" },
-      { name: "mode", label: "Modo", type: "select", options: [["listen", "Só escutar"], ["whisper", "Sussurrar ao agente"], ["barge", "Entrar na conversa"]] },
+      { name: "mode", label: "Modo", type: "select", options: [["listen", "Só escutar"], ["whisper", "Sussurrar ao agente"], ["barge", "Entrar na conversa"]],
+        help: "Atalho pelo seu telefone ou webphone: *5 + ramal escuta, *6 + ramal sussurra, *7 + ramal entra na conversa." },
     ], {}, async (d) => {
       await api("POST", "/live/spy", { ...d, channel: b.dataset.spy });
       toast("Seu ramal vai tocar");
@@ -1108,7 +1109,7 @@ const TOURS = {
   ],
   live: [
     ["[data-c2c]", "Ligar pelo painel", "Click-to-call: o seu ramal toca e, ao atender, o número é discado."],
-    [".page .card", "Chamadas em curso", "Supervisores podem escutar, sussurrar, entrar na ligação ou desligar."],
+    [".page .card", "Chamadas em curso", "Supervisores podem escutar, sussurrar, entrar na ligação ou desligar. Pelo telefone/webphone: *5 + ramal escuta, *6 sussurra, *7 entra."],
     [".ext-grid", "Presença dos ramais", "Veja em tempo real quem está livre, em ligação ou offline."],
   ],
   calls: [

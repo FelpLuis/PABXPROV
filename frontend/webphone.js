@@ -121,6 +121,7 @@ function wpBindMedia(pc) {
     if (ev.track.kind === "video") {
       wp$("wp-video").srcObject = stream;
       wp$("wp-video").classList.remove("hidden");
+      window.PabxNative?.resize?.("video"); // app Windows: abre espaço para a imagem do porteiro
     } else {
       const audio = wp$("wp-audio");
       audio.srcObject = stream;
@@ -198,6 +199,7 @@ function wpAttach(session, incoming, request) {
       if (WP.session) return;
       wp$("wp").classList.remove("in-call", "kp");
       wp$("wp-video").classList.add("hidden");
+      window.PabxNative?.resize?.("compact");
       wp$("wp-video").srcObject = null;
       wp$("wp-door").classList.add("hidden");
       wp$("wp-answer").classList.add("hidden");

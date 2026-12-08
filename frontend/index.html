@@ -31,8 +31,6 @@
   <link rel="stylesheet" href="/static/styles.css">
 </head>
 <body>
-  <!-- app Windows sem moldura: faixa para arrastar a janela + minimizar/fechar -->
-  <div class="win-bar" aria-hidden="false"><button id="win-min" aria-label="Minimizar" title="Minimizar"><svg class="icon sm"><use href="#i-minus"/></svg></button><button id="win-close" aria-label="Fechar (continua na bandeja)" title="Fechar (continua na bandeja)"><svg class="icon sm"><use href="#i-x"/></svg></button></div>
   <!-- fundo dinâmico: auroras, grade e rede de conexões (canvas) -->
   <div class="bg-fx" aria-hidden="true"><span class="aurora a1"></span><span class="aurora a2"></span><span class="aurora a3"></span><div class="grid-fx"></div><canvas id="bg-net"></canvas></div>
   <div id="login-view" class="login hidden">
@@ -207,6 +205,8 @@
       <symbol id="i-money" viewBox="0 0 24 24"><rect x="2" y="6" width="20" height="12" rx="2"/><circle cx="12" cy="12" r="2.5"/><path d="M6 12h.01M18 12h.01"/></symbol>
     </defs>
   </svg>
+  <!-- app Windows sem moldura (fica no fim: a última região arrastável/não arrastável declarada vence): faixa para arrastar a janela + minimizar/fechar -->
+  <div class="win-bar" aria-hidden="false"><button id="win-min" aria-label="Minimizar" title="Minimizar"><svg class="icon sm"><use href="#i-minus"/></svg></button><button id="win-close" aria-label="Fechar (continua na bandeja)" title="Fechar (continua na bandeja)"><svg class="icon sm"><use href="#i-x"/></svg></button></div>
   <script src="/static/app.js"></script>
   <script src="/static/vendor/jssip.min.js"></script>
   <script src="/static/webphone.js"></script>

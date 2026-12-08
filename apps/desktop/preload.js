@@ -6,6 +6,7 @@ contextBridge.exposeInMainWorld("PabxNative", {
   frameless: true, // janela sem moldura: a página desenha minimizar/fechar
   minimize: () => ipcRenderer.send("win", "min"),
   close: () => ipcRenderer.send("win", "close"),
+  resize: (mode) => ipcRenderer.send("win", mode), // "video" | "compact"
 });
 contextBridge.exposeInMainWorld("PabxSetup", {
   save: (server) => ipcRenderer.invoke("save-server", server),

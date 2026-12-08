@@ -153,6 +153,9 @@ function wpBindMedia(pc) {
 
 function wpAttach(session, incoming, request) {
   WP.session = session; WP.muted = false; WP.held = false;
+  // ligação que está de fato no PABX externo (Erasoft): transfere pelos códigos dele; porteiro/ramais UPDOWN, por REFER
+  const peer = session.remote_identity.uri.user;
+  WP.viaGw = !!WP.cfg.gateway && (incoming ? request?.getHeader("X-PABX-Gateway") === "1" : !wpIntercom(peer) && !/^\*[567]/.test(peer));
   const started = Date.now();
   let answeredAt = 0;
   // teclas que quem ligou digitou desde a URA (só no PABX UPDOWN)
@@ -220,7 +223,7 @@ function wpAttach(session, incoming, request) {
     WP.session = null;
     setTimeout(() => {
       if (WP.session) return;
-      wp$("wp").classList.remove("in-call", "kp");
+      wp$("wp").classList.remove("in-call", "kp", "xfer");
       wp$("wp-video").classList.add("hidden");
       window.PabxNative?.resize?.("compact");
       wp$("wp-video").srcObject = null;
@@ -317,7 +320,8 @@ function wpRing(on) { // toque de chamada recebida
 function wpKey(k) {
   if (DTMF_HZ[k]) wpBeep(DTMF_HZ[k], 0.12, 0.12); // tom de tecla, como no telefone
   if (WP_ONLY && navigator.vibrate) navigator.vibrate(8); // toque leve no celular
-  if (WP.session && WP.session.isEstablished()) WP.session.sendDTMF(k, { transportType: WP.cfg.dtmf });
+  // no modo transferir o teclado digita o destino em vez de mandar tom
+  if (WP.session && WP.session.isEstablished() && !wp$("wp").classList.contains("xfer")) WP.session.sendDTMF(k, { transportType: WP.cfg.dtmf });
   else wp$("wp-number").value += k;
 }
 
@@ -465,7 +469,7 @@ function wpInit() {
   wp$("wp-close").onclick = () => wp$("wp").classList.add("hidden");
   wp$("wp-call").onclick = () => wpDial();
   wp$("wp-call-big").onclick = () => wpDial();
-  wp$("wp-kp").onclick = () => wp$("wp").classList.toggle("kp");
+  wp$("wp-kp").onclick = () => { wp$("wp").classList.toggle("kp"); wp$("wp").classList.remove("xfer"); };
   const num = wp$("wp-number");
   wp$("wp-del").onclick = () => { num.value = num.value.slice(0, -1); };
   wp$("wp-del").ondblclick = () => { num.value = ""; };
@@ -501,12 +505,29 @@ function wpInit() {
     WP.held ? WP.session.hold() : WP.session.unhold();
     wp$("wp-hold").classList.toggle("on", WP.held);
   };
-  wp$("wp-transfer").onclick = () => { // transferência direta (cega) para o número digitado
-    const target = wp$("wp-number").value.replace(/[^0-9A-Za-z*#+._-]/g, "");
+  wp$("wp-transfer").onclick = () => { // abre o modo transferir: teclado digita o ramal de destino
     if (!WP.session || !WP.session.isEstablished()) return;
-    if (!target) return toast("Digite o número de destino e toque em transferir", true);
-    WP.session.refer(`sip:${target}@${WP.cfg.domain}`);
-    toast(`Transferindo para ${target}`);
+    const on = !wp$("wp").classList.contains("xfer");
+    wp$("wp").classList.toggle("xfer", on);
+    wp$("wp").classList.toggle("kp", on);
+    wp$("wp-xfer").querySelector("[data-xfer=attended]").classList.toggle("hidden", !WP.viaGw);
+    wp$("wp-number").value = "";
+    if (on) wp$("wp-number").focus();
+  };
+  wp$("wp-xfer").onclick = (e) => {
+    const b = e.target.closest("[data-xfer]");
+    const target = wp$("wp-number").value.replace(/[^0-9A-Za-z*#+._-]/g, "");
+    if (!b || !WP.session || !WP.session.isEstablished()) return;
+    if (!target) return toast("Digite o ramal de destino", true);
+    const attended = b.dataset.xfer === "attended";
+    if (WP.viaGw) { // ligação no outro PABX (Erasoft): transferência pelos códigos do próprio PABX, *1 direta e *4 consultada
+      try { WP.session.sendDTMF((attended ? "*4" : "*1") + target.replace(/[^0-9*#]/g, ""), { transportType: WP.cfg.dtmf, duration: 160, interToneGap: 120 }); }
+      catch { return toast("O áudio ainda está conectando, tente de novo em instantes", true); }
+    } else {
+      WP.session.refer(`sip:${target}@${WP.cfg.domain}`);
+    }
+    toast(attended ? `Chamando ${target}: fale com ele e desligue para completar a transferência` : `Transferindo para ${target}`);
+    wp$("wp").classList.remove("xfer", "kp");
     wp$("wp-number").value = "";
   };
   wp$("wp-door").onclick = () => {

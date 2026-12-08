@@ -199,13 +199,20 @@ def _gateway_dialplan(gw: SipGateway, slug: str, intercoms: list[Intercom]) -> s
     return "\n".join([
         f"[gw-out-{gw.id}]",
         *[f"exten => {safe(ic.number)},1,Goto(t-{slug},{safe(ic.number)},1)" for ic in intercoms],
+        # códigos de monitoria do UPDOWN (*5/*6/*7 + ramal); o resto segue para o PABX externo
+        "exten => _*[567]X.,1,GotoIf(${DIALPLAN_EXISTS(t-%s,${EXTEN},1)}?t-%s,${EXTEN},1)" % (slug, slug),
+        f" same => n,Dial(PJSIP/${{EXTEN}}@{gw.endpoint},120)",
+        " same => n,Hangup()",
         f"exten => {any_num},1,Dial(PJSIP/${{EXTEN}}@{gw.endpoint},120)",
         " same => n,Hangup()",
+        "exten => h,1,NoOp()",  # o padrão acima pega letras: sem isto, desligar discava "h" no PABX externo
         "",
         f"[gw-in-{gw.id}]",
         f"exten => {any_num},1,Set(__PABX_EXT=1)",  # vem de fora: o "não perturbe" do webphone vale
+        " same => n,Set(__PABX_GW=1)",  # webphone transfere pelos códigos do PABX externo
         f" same => n,Gosub(sub-ext,s,1({gw.endpoint}w,60))",
         " same => n,Hangup()",
+        "exten => h,1,NoOp()",
         "",
     ])
 
@@ -299,6 +306,7 @@ def _tenant_dialplan(
     audios: dict[int, AudioFile],
     intercoms: list[Intercom] = (),
     gw_by_ext: dict[int, SipGateway] | None = None,
+    spy_eps: list[str] = (),
 ) -> str:
     slug = tenant.slug
     gw_by_ext = gw_by_ext or {}
@@ -318,6 +326,16 @@ def _tenant_dialplan(
         " same => n,Echo()",
         " same => n,Hangup()",
     ]
+    # monitoria por código (aparelho/webphone do supervisor): *5 escuta, *6 sussurra, *7 entra + ramal
+    if spy_eps:
+        allowed = ":" + ":".join(spy_eps) + ":"
+        for ext in extensions:
+            num = safe(ext.number)
+            gw = gw_by_ext.get(ext.id)
+            # lista exata de canais do ramal: "1001" não pega "10010"
+            targets = f"PJSIP/{slug}_{num}:PJSIP/{slug}_{num}w" + (f":PJSIP/{gw.endpoint}w" if gw else "")
+            for code, opts in (("*5", "qES"), ("*6", "qESw"), ("*7", "qESB")):
+                out.append(f"exten => {code}{num},1,Gosub(sub-spy,s,1({allowed},{targets},{opts}))")
 
     trunk_by_id = {t.id: t for t in trunks}
     ring = [f"[ring-{slug}]"]  # usado pelas filas: aparelho e webphone do ramal ao mesmo tempo
@@ -629,6 +647,11 @@ def generate(db: Session) -> GeneratedConfig:
         campaigns = db.scalars(select(Campaign).where(Campaign.tenant_id == tid)).all()
         gateways = db.scalars(select(SipGateway).where(SipGateway.tenant_id == tid).order_by(SipGateway.id)).all()
         gw_by_ext = {u.extension_id: gw for gw in gateways if (u := db.get(User, gw.user_id)) and u.extension_id}
+        # quem pode escutar por código: aparelho/webphone de admin e supervisor (e o webphone deles no outro PABX)
+        sups = db.scalars(select(User).where(User.tenant_id == tid, User.active.is_(True), User.role.in_(("admin", "supervisor")))).all()
+        ext_num = {e.id: e.number for e in extensions}
+        spy_eps = [f"{tenant.slug}_{safe(ext_num[u.extension_id])}{w}" for u in sups if u.extension_id in ext_num for w in ("", "w")]
+        spy_eps += [f"{gw.endpoint}w" for gw in gateways if gw.user_id in {u.id for u in sups}]
 
         for ext in extensions:
             pjsip_parts.append(_pjsip_extension(ext, tenant))
@@ -636,7 +659,7 @@ def generate(db: Session) -> GeneratedConfig:
             pjsip_parts.append(_pjsip_trunk(trunk, tenant))
         for ic in intercoms:
             pjsip_parts.append(_pjsip_intercom(ic, tenant))
-        ext_parts.append(_tenant_dialplan(tenant, extensions, trunks, inbound, outbound, queues, ivrs, audios, intercoms, gw_by_ext))
+        ext_parts.append(_tenant_dialplan(tenant, extensions, trunks, inbound, outbound, queues, ivrs, audios, intercoms, gw_by_ext, spy_eps))
         if intercoms:
             ext_parts.append(_intercom_dialplan(tenant, intercoms))
         for c in campaigns:

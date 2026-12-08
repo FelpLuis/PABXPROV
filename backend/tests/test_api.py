@@ -440,7 +440,7 @@ def test_webphone_gateway_other_pbx_without_websocket(client, admin, root):
 
     pjsip = (TMP / "conf" / "pjsip_pabx.conf").read_text()
     dp = (TMP / "conf" / "extensions_pabx.conf").read_text()
-    assert "password=s\;e@cr#t" in pjsip  # ';' escapado: não vira comentário
+    assert r"password=s\;e@cr#t" in pjsip  # ';' escapado: não vira comentário
     assert "server_uri=sip:pabx.erasoft.local:5070" in pjsip and "client_uri=sip:206@pabx.erasoft.local:5070" in pjsip
     assert "webrtc=yes" in pjsip.split("[gw_1w]")[1]
     assert "Dial(PJSIP/${EXTEN}@gw_1,120)" in dp and "Gosub(sub-ext,s,1(gw_1w,60))" in dp
@@ -452,6 +452,9 @@ def test_webphone_gateway_other_pbx_without_websocket(client, admin, root):
     dp = (TMP / "conf" / "extensions_pabx.conf").read_text()
     assert "Gosub(sub-ext,s,1(acme_1003,30,acme_1003w,gw_1w))" in dp and "exten => 9000,1,Goto(t-acme,9000,1)" in dp
     assert client.get("/api/webphone/gateway", headers=admin).json()["intercoms"][0]["door_code"] == "*1"
+    # admin com ramal escuta por código, inclusive pelo webphone no outro PABX
+    assert "exten => *51003,1,Gosub(sub-spy,s,1(:acme_1003:acme_1003w:gw_1w:,PJSIP/acme_1003:PJSIP/acme_1003w:PJSIP/gw_1w,qES))" in dp
+    assert "exten => _*[567]X.,1,GotoIf(${DIALPLAN_EXISTS(t-acme,${EXTEN},1)}?t-acme,${EXTEN},1)" in dp
     # cada usuário só vê a própria conta
     assert client.get("/api/webphone/gateway", headers=root).json() is None
     # monitoria alcança a ligação de quem usa o outro PABX (sem Asterisk no teste: passa a checagem e dá 503)

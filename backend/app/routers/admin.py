@@ -190,7 +190,9 @@ def list_users(
 
 
 @router.post("/users", response_model=schemas.UserOut, status_code=201, tags=["usuários"])
-def create_user(data: schemas.UserCreate, user: User = Depends(require_admin), db: Session = Depends(get_db)):
+def create_user(
+    data: schemas.UserCreate, background: BackgroundTasks, user: User = Depends(require_admin), db: Session = Depends(get_db)
+):
     _check_user_payload(user, data, db)
     email = data.email.strip().lower()
     if db.scalar(select(User.id).where(User.email == email)):
@@ -199,6 +201,8 @@ def create_user(data: schemas.UserCreate, user: User = Depends(require_admin), d
     db.add(new)
     audit(db, user, new.tenant_id, "usuario.criar", email)
     db.commit()
+    if new.extension_id:
+        schedule_apply(background)  # supervisor com ramal já pode escutar por código
     return new
 
 
@@ -214,7 +218,8 @@ def update_user(
     email = data.email.strip().lower()
     if db.scalar(select(User.id).where(User.email == email, User.id != user_id)):
         raise HTTPException(409, "E-mail já cadastrado")
-    relink = target.extension_id != data.extension_id
+    # ramal, papel ou ativo mudam o dialplan: webphone de "outro PABX" e quem pode escutar por código (*5)
+    relink = (target.extension_id, target.role, target.active) != (data.extension_id, data.role, data.active)
     for k, v in data.model_dump(exclude={"password", "email"}).items():
         setattr(target, k, v)
     target.email = email
@@ -222,12 +227,14 @@ def update_user(
         target.password_hash = hash_password(data.password)
     db.commit()
     if relink:
-        schedule_apply(background)  # webphone de "outro PABX" do usuário passa a tocar no novo ramal
+        schedule_apply(background)
     return target
 
 
 @router.delete("/users/{user_id}", status_code=204, tags=["usuários"])
-def delete_user(user_id: int, user: User = Depends(require_admin), db: Session = Depends(get_db)):
+def delete_user(
+    user_id: int, background: BackgroundTasks, user: User = Depends(require_admin), db: Session = Depends(get_db)
+):
     target = db.get(User, user_id)
     if not target or (user.role != "superadmin" and target.tenant_id != user.tenant_id):
         raise HTTPException(404, "Usuário não encontrado")
@@ -235,3 +242,4 @@ def delete_user(user_id: int, user: User = Depends(require_admin), db: Session =
         raise HTTPException(422, "Você não pode excluir a si mesmo")
     db.delete(target)
     db.commit()
+    schedule_apply(background)  # tira o acesso à escuta por código

@@ -459,6 +459,7 @@ def test_webphone_gateway_other_pbx_without_websocket(client, admin, root):
     assert infer_direction("PJSIP/gw_1w-0000000b", "PJSIP/gw_1-0000000c", None) == "outbound"
     assert infer_direction("PJSIP/acme_1003-0000000d", "PJSIP/gw_1w-0000000e", None) == "internal"
     # admin com ramal escuta por código, inclusive pelo webphone no outro PABX
+    assert "exten => *5206,1,Gosub(sub-spy,s,1(:acme_1003:acme_1003w:gw_1w:,PJSIP/gw_1w,qES))" in dp  # número no Erasoft
     assert "exten => *51003,1,Gosub(sub-spy,s,1(:acme_1003:acme_1003w:gw_1w:,PJSIP/acme_1003:PJSIP/acme_1003w:PJSIP/gw_1w,qES))" in dp
     assert "exten => _*[567]X.,1,GotoIf(${DIALPLAN_EXISTS(t-acme,${EXTEN},1)}?t-acme,${EXTEN},1)" in dp
     # cada usuário só vê a própria conta

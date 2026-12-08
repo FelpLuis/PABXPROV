@@ -317,6 +317,7 @@ def _tenant_dialplan(
     intercoms: list[Intercom] = (),
     gw_by_ext: dict[int, SipGateway] | None = None,
     spy_eps: list[str] = (),
+    gw_all: list[SipGateway] = (),
 ) -> str:
     slug = tenant.slug
     gw_by_ext = gw_by_ext or {}
@@ -346,6 +347,13 @@ def _tenant_dialplan(
             targets = f"PJSIP/{slug}_{num}:PJSIP/{slug}_{num}w" + (f":PJSIP/{gw.endpoint}w" if gw else "")
             for code, opts in (("*5", "qES"), ("*6", "qESw"), ("*7", "qESB")):
                 out.append(f"exten => {code}{num},1,Gosub(sub-spy,s,1({allowed},{targets},{opts}))")
+        # quem usa o webphone no modo outro PABX também responde pelo número de lá (ex.: *5201)
+        ext_nums = {e.number for e in extensions}
+        for gw in gw_all:
+            num = safe(gw.username)
+            if num.isdigit() and num not in ext_nums:
+                for code, opts in (("*5", "qES"), ("*6", "qESw"), ("*7", "qESB")):
+                    out.append(f"exten => {code}{num},1,Gosub(sub-spy,s,1({allowed},PJSIP/{gw.endpoint}w,{opts}))")
 
     trunk_by_id = {t.id: t for t in trunks}
     ring = [f"[ring-{slug}]"]  # usado pelas filas: aparelho e webphone do ramal ao mesmo tempo
@@ -669,7 +677,7 @@ def generate(db: Session) -> GeneratedConfig:
             pjsip_parts.append(_pjsip_trunk(trunk, tenant))
         for ic in intercoms:
             pjsip_parts.append(_pjsip_intercom(ic, tenant))
-        ext_parts.append(_tenant_dialplan(tenant, extensions, trunks, inbound, outbound, queues, ivrs, audios, intercoms, gw_by_ext, spy_eps))
+        ext_parts.append(_tenant_dialplan(tenant, extensions, trunks, inbound, outbound, queues, ivrs, audios, intercoms, gw_by_ext, spy_eps, gateways))
         if intercoms:
             ext_parts.append(_intercom_dialplan(tenant, intercoms))
         for c in campaigns:

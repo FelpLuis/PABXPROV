@@ -1,6 +1,6 @@
 // UPDOWN Webphone para Windows: janela própria com o /webphone do servidor PABX.
 // Traz o próprio motor de navegador (não depende do Chrome instalado).
-const { app, BrowserWindow, Tray, Menu, Notification, dialog, ipcMain, session, nativeImage, protocol, net } = require("electron");
+const { app, BrowserWindow, Tray, Menu, Notification, dialog, ipcMain, session, nativeImage, protocol, net, screen } = require("electron");
 const fs = require("fs");
 const path = require("path");
 const { pathToFileURL } = require("url");
@@ -47,10 +47,13 @@ function serveLocal(request) {
   return net.fetch(pathToFileURL(file).toString());
 }
 
+// compacto para discar/falar; maior só quando chega a imagem do porteiro
+const SIZES = { compact: [300, 540], video: [420, 760] };
+
 function createWindow() {
   const bounds = loadConfig().bounds || {};
   win = new BrowserWindow({
-    width: 380, height: 740, x: bounds.x, y: bounds.y, title: "UPDOWN Webphone", icon: ICON,
+    width: SIZES.compact[0], height: SIZES.compact[1], x: bounds.x, y: bounds.y, title: "UPDOWN Webphone", icon: ICON,
     // formato de celular: sem moldura nem barra do Windows; cantos arredondados e botões desenhados pela página
     frame: false, transparent: true, backgroundColor: "#00000000", hasShadow: true,
     resizable: false, maximizable: false, fullscreenable: false, autoHideMenuBar: true,
@@ -71,7 +74,20 @@ function createWindow() {
   openWebphone();
 }
 
-ipcMain.on("win", (_e, action) => { if (action === "min") win.minimize(); else win.close(); }); // fechar = esconder na bandeja
+ipcMain.on("win", (_e, action) => {
+  if (action === "min") return win.minimize();
+  if (action === "close") return win.close(); // fechar = esconder na bandeja
+  const size = SIZES[action];
+  if (!size) return;
+  // cresce para cima/esquerda se não couber na tela (janela costuma ficar no canto inferior direito)
+  const area = screen.getDisplayMatching(win.getBounds()).workArea;
+  const b = win.getBounds();
+  const x = Math.max(area.x, Math.min(b.x, area.x + area.width - size[0]));
+  const y = Math.max(area.y, Math.min(b.y, area.y + area.height - size[1]));
+  win.setResizable(true); // o Windows ignora setBounds em janela não redimensionável
+  win.setBounds({ x, y, width: size[0], height: size[1] });
+  win.setResizable(false);
+});
 
 function createTray() {
   tray = new Tray(nativeImage.createFromPath(ICON).resize({ width: 16, height: 16 }));

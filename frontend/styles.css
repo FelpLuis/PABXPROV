@@ -764,3 +764,21 @@ html.wp-frameless .win-bar button:hover { opacity: 1; background: rgba(255, 255,
 html.wp-frameless .win-bar #win-close:hover { background: #e5484d; }
 html.wp-frameless .wp-head { padding-right: 92px; }
 html.wp-frameless body:not(.wp-only) .win-bar button { color: var(--text); }
+
+/* janela compacta do app (300 px): login, botões da chamada e avatar menores */
+html.wp-app .login-panel { min-width: 0; padding: 52px 14px 14px; }
+html.wp-app .login-card { padding: 22px 18px; gap: 12px; }
+html.wp-app .login-card h2 { font-size: 21px; }
+@media (max-width: 360px) {
+  html.wp-app .wp-round { gap: 14px 12px; }
+  html.wp-app .wp-rbtn { width: 50px; height: 50px; }
+  html.wp-app .wp-rbtn.hangup { width: 62px; height: 62px; }
+  html.wp-app .wp-peer b { font-size: 20px; }
+}
+@media (max-height: 620px) {
+  html.wp-app .wp.in-call .wp-avatar { width: 76px; height: 76px; font-size: 28px; margin-bottom: 10px; }
+  html.wp-app .wp.in-call .wp-avatar .icon { width: 32px; height: 32px; }
+  html.wp-app .wp-incall { gap: 10px; padding-top: 10px; }
+}
+html.wp-app .login { grid-template-columns: minmax(0, 1fr); }
+html.wp-app .login-card .btn { white-space: normal; }

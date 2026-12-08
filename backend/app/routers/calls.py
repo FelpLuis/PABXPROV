@@ -23,7 +23,7 @@ from ..asterisk.ami import get_ami
 from ..config import get_settings
 from ..db import SessionLocal, get_db
 from ..dialer.engine import get_engine
-from ..models import AudioFile, CallRecord, Campaign, Extension, Intercom, Tenant, User
+from ..models import AudioFile, CallRecord, Campaign, Extension, Intercom, SipGateway, Tenant, User
 from ..security import get_current_user, require_admin, require_supervisor, resolve_tenant_id
 from .common import audit, tenant_scope
 
@@ -261,7 +261,10 @@ async def live(tenant: Tenant = Depends(tenant_scope)):
     return await _live_snapshot(tenant)
 
 
-def _own_channel(tenant: Tenant, channel: str) -> None:
+def _own_channel(tenant: Tenant, channel: str, db: Session) -> None:
+    gw = re.match(r"^PJSIP/gw_([0-9]+)w?-[0-9a-f]+$", channel or "")  # usuário ligado a outro PABX (ex.: Erasoft)
+    if gw and (g := db.get(SipGateway, int(gw[1]))) and g.tenant_id == tenant.id:
+        return
     if not re.match(rf"^PJSIP/(trunk_)?{tenant.slug}_[0-9A-Za-z_]+-[0-9a-f]+$", channel or ""):
         raise HTTPException(403, "Canal não pertence à empresa")
 
@@ -276,7 +279,7 @@ class OriginateIn(BaseModel):
 
 
 class SpyIn(BaseModel):
-    supervisor_extension: str
+    supervisor_extension: str = ""  # vazio = ramal vinculado ao usuário
     channel: str
     mode: str = "listen"  # listen | whisper | barge
 
@@ -289,8 +292,10 @@ def _ami_or_503():
 
 
 @router.post("/live/hangup", tags=["ao vivo"])
-async def hangup(data: HangupIn, tenant: Tenant = Depends(tenant_scope), user: User = Depends(require_supervisor)):
-    _own_channel(tenant, data.channel)
+async def hangup(
+    data: HangupIn, tenant: Tenant = Depends(tenant_scope), user: User = Depends(require_supervisor), db: Session = Depends(get_db)
+):
+    _own_channel(tenant, data.channel, db)
     resp = await _ami_or_503().send_action("Hangup", [("Channel", data.channel)])
     return {"ok": resp.get("Response") == "Success", "message": resp.get("Message")}
 
@@ -334,20 +339,26 @@ async def spy(
     db: Session = Depends(get_db),
 ):
     """Monitoria: o ramal do supervisor escuta (ou sussurra / entra) em uma ligação da empresa."""
-    _own_channel(tenant, data.channel)
-    ext = db.scalar(
-        select(Extension).where(Extension.tenant_id == tenant.id, Extension.number == data.supervisor_extension)
-    )
+    _own_channel(tenant, data.channel, db)
+    q = select(Extension).where(Extension.tenant_id == tenant.id)
+    if data.supervisor_extension:
+        q = q.where(Extension.number == data.supervisor_extension)
+    elif user.extension_id:
+        q = q.where(Extension.id == user.extension_id)
+    else:
+        raise HTTPException(422, "Informe o ramal que vai escutar (seu usuário não tem ramal vinculado)")
+    ext = db.scalar(q)
     if not ext:
         raise HTTPException(404, "Ramal do supervisor não encontrado")
-    opts = {"listen": "qo", "whisper": "qw", "barge": "qB"}.get(data.mode, "qo")
-    target = data.channel.rsplit("-", 1)[0]
+    # q = sem bipe, E = sai quando a ligação escutada termina; escuta os dois lados (sem "o")
+    opts = {"listen": "qE", "whisper": "qEw", "barge": "qEB"}.get(data.mode, "qE")
     resp = await _ami_or_503().send_action(
         "Originate",
         [
-            ("Channel", f"PJSIP/{tenant.slug}_{ext.number}"),
+            # ring-<empresa> toca aparelho e webphone do ramal (inclusive no modo outro PABX)
+            ("Channel", f"Local/{ext.number}@ring-{tenant.slug}"),
             ("Application", "ChanSpy"),
-            ("Data", f"{target},{opts}"),
+            ("Data", f"{data.channel},{opts}"),  # canal exato: "1001" não pode pegar "1001w" ou "10010"
             ("CallerID", f"Monitoria <{ext.number}>"),
             ("Account", tenant.slug),
             ("Async", "true"),

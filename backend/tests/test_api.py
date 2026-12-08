@@ -454,5 +454,8 @@ def test_webphone_gateway_other_pbx_without_websocket(client, admin, root):
     assert client.get("/api/webphone/gateway", headers=admin).json()["intercoms"][0]["door_code"] == "*1"
     # cada usuário só vê a própria conta
     assert client.get("/api/webphone/gateway", headers=root).json() is None
+    # monitoria alcança a ligação de quem usa o outro PABX (sem Asterisk no teste: passa a checagem e dá 503)
+    assert client.post("/api/live/spy", json={"channel": "PJSIP/gw_1w-0000000a"}, headers=admin).status_code == 503
+    assert client.post("/api/live/spy", json={"channel": "PJSIP/gw_99w-0000000a"}, headers=admin).status_code == 403
     assert client.delete("/api/webphone/gateway", headers=admin).status_code == 204
     assert "gw_1" not in (TMP / "conf" / "pjsip_pabx.conf").read_text()

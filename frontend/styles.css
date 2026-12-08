@@ -170,7 +170,11 @@ main { margin-left: var(--sidebar-w); min-height: 100vh; display: flex; flex-dir
   .tenant-select select { min-width: 0; max-width: 150px; }
   .tenant-select .label { display: none; }
   .topbar-title { display: none; }
+  .topbar-right { gap: 2px; }
+  .topbar-right .icon-only { width: 34px; padding: 0; }
+  .wp-fab { width: 34px; height: 34px; margin-right: 4px; }
 }
+@media (max-width: 400px) { #ast-status { display: none; } } /* tela estreita: sem espaço para o status da central */
 
 /* ---------------------------------------------------------------- botões e campos */
 .btn { display: inline-flex; align-items: center; justify-content: center; gap: 7px; border: 1px solid var(--border-strong); background: var(--surface); color: var(--text);
@@ -470,12 +474,12 @@ input, select, textarea { background: color-mix(in oklab, var(--surface) 70%, tr
    Webphone
    ============================================================================= */
 .link-btn { background: none; border: 0; padding: 0; font: inherit; color: var(--brand-ink); cursor: pointer; text-decoration: underline dotted; }
-.wp-fab { position: fixed; right: 22px; bottom: 22px; z-index: 95; /* acima do tutorial (89-91): o telefone nunca fica bloqueado */ width: 58px; height: 58px; border-radius: 50%; border: 0; cursor: pointer; color: #fff;
-  background: linear-gradient(135deg, var(--brand), var(--brand-3)); box-shadow: 0 10px 30px -8px var(--brand), 0 0 0 1px rgba(255,255,255,.15) inset; display: grid; place-items: center; transition: transform .15s; }
+.wp-fab { position: relative; flex: none; width: 38px; height: 38px; border-radius: 50%; border: 0; cursor: pointer; color: #fff;
+  background: linear-gradient(135deg, var(--brand), var(--brand-3)); box-shadow: 0 6px 18px -8px var(--brand), 0 0 0 1px rgba(255,255,255,.15) inset; display: grid; place-items: center; transition: transform .15s; }
 .wp-fab:hover { transform: scale(1.06); }
-.wp-fab::after { content: ""; position: absolute; top: 6px; right: 6px; width: 12px; height: 12px; border-radius: 50%; background: var(--muted); border: 2px solid var(--bg); }
+.wp-fab::after { content: ""; position: absolute; top: -1px; right: -1px; width: 11px; height: 11px; border-radius: 50%; background: var(--muted); border: 2px solid var(--bg); }
 .wp-fab.online::after { background: var(--good); box-shadow: 0 0 10px var(--good); }
-.wp { position: fixed; right: 22px; bottom: 92px; z-index: 96; width: 330px; max-height: calc(100vh - 120px); overflow: auto; padding: 14px; border-radius: 20px;
+.wp { position: fixed; right: 22px; top: calc(var(--topbar-h) + 8px); z-index: 96; width: 330px; max-height: calc(100vh - var(--topbar-h) - 24px); overflow: auto; padding: 14px; border-radius: 20px;
   background: color-mix(in oklab, var(--surface) 90%, transparent); border: 1px solid var(--glass-border); box-shadow: var(--shadow-lg);
   -webkit-backdrop-filter: blur(18px); backdrop-filter: blur(18px); animation: pop .18s ease; }
 .wp::before { content: ""; position: absolute; left: 0; right: 0; top: 0; height: 3px; border-radius: 20px 20px 0 0; background: var(--brand-grad); }
@@ -507,8 +511,7 @@ input, select, textarea { background: color-mix(in oklab, var(--surface) 70%, tr
 .wp-intercoms { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
 .wp-intercoms:empty { display: none; }
 @media (max-width: 720px) {
-  .wp { left: 8px; right: 8px; bottom: 84px; width: auto; }
-  .wp-fab { right: 14px; bottom: 14px; }
+  .wp { left: 8px; right: 8px; width: auto; }
 }
 
 /* Webphone: abas, histórico, dígitos da URA, modo janela/app */
@@ -532,7 +535,7 @@ input, select, textarea { background: color-mix(in oklab, var(--surface) 70%, tr
 .wp-fab.away::after { background: var(--warn); }
 body.wp-only .sidebar, body.wp-only .topbar, body.wp-only #page, body.wp-only #wp-fab, body.wp-only #wp-close, body.wp-only #wp-popout, body.wp-only .backdrop { display: none !important; }
 body.wp-only main { margin-left: 0; min-height: 100vh; display: grid; place-items: center; padding: 16px; }
-body.wp-only .wp { position: relative; right: auto; bottom: auto; width: min(400px, 100%); max-height: none; }
+body.wp-only .wp { position: relative; right: auto; bottom: auto; top: auto; width: min(400px, 100%); max-height: none; }
 body.wp-only .wp-video { aspect-ratio: 4 / 3; }
 .wp-brand { display: none; }
 body.wp-only main { align-content: center; gap: 18px; }
@@ -546,7 +549,7 @@ body.wp-only .wp-brand img { max-height: 56px; max-width: 240px; }
 /* =============================================================================
    Webphone compacto (estilo softphone)
    ============================================================================= */
-.wp { width: 300px; padding: 10px 10px 8px; border-radius: 18px; bottom: 88px; }
+.wp { width: 300px; padding: 10px 10px 8px; border-radius: 18px; }
 .wp-head { gap: 6px; margin-bottom: 6px; }
 .wp-head-text { flex: 1; display: flex; flex-direction: column; min-width: 0; line-height: 1.2; }
 .wp-head-text b { font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }

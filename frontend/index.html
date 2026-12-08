@@ -78,6 +78,7 @@
         <div id="tenant-picker"></div>
         <div class="topbar-spacer"></div>
         <div class="topbar-right">
+          <button id="wp-fab" class="wp-fab hidden" aria-label="Abrir webphone" title="Webphone"><svg class="icon"><use href="#i-phone"/></svg></button>
           <span id="ast-status" class="badge" title="Status da central"><span class="dot"></span><span class="label">Central</span></span>
           <button class="btn ghost icon-only" id="tour-btn" aria-label="Ver o tutorial desta página" title="Tutorial desta página"><svg class="icon"><use href="#i-help"/></svg></button>
           <button class="btn ghost icon-only" id="theme-btn" aria-label="Alternar tema claro/escuro"><svg class="icon"><use href="#i-moon"/></svg></button>
@@ -88,7 +89,6 @@
       <section id="page" class="page"></section>
       <!-- Webphone -->
       <div class="brand-slot wp-brand" data-variant="dark"></div>
-      <button id="wp-fab" class="wp-fab hidden" aria-label="Abrir webphone" title="Webphone"><svg class="icon lg"><use href="#i-phone"/></svg></button>
       <div id="wp" class="wp hidden" role="dialog" aria-label="Webphone">
         <div class="wp-head">
           <span id="wp-dot" class="wp-dot" aria-hidden="true"></span>
@@ -132,8 +132,9 @@
             <label>DTMF<select name="dtmf"><option value="RFC2833">RFC2833 (padrão)</option><option value="INFO">SIP INFO</option></select></label>
           </div>
           <div class="wp-2"><label>Microfone<select name="mic"></select></label><label>Alto-falante<select name="speaker"></select></label></div>
-          <label class="check"><input type="checkbox" name="dnd"> Não perturbe (recusa chamadas)</label>
+          <label class="check"><input type="checkbox" name="dnd"> Não perturbe (recusa ligações externas; porteiro e ramais continuam tocando)</label>
           <label class="check"><input type="checkbox" name="autoAnswer"> Atender automaticamente</label>
+          <label class="check hidden" id="wp-autostart"><input type="checkbox" name="autostart"> Iniciar junto com o Windows</label>
           <button class="btn primary small">Salvar e reconectar</button>
         </form>
         <div id="wp-intercoms" class="wp-intercoms"></div>

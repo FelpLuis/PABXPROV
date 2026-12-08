@@ -24,7 +24,7 @@ from pathlib import Path
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from ..models import AudioFile, Campaign, Extension, InboundRoute, Intercom, Ivr, OutboundRoute, Queue, Tenant, Trunk
+from ..models import AudioFile, Campaign, Extension, InboundRoute, Intercom, Ivr, OutboundRoute, Queue, SipGateway, Tenant, Trunk
 
 DEST_TYPES = ("extension", "queue", "ivr", "external", "hangup")
 DAY_NAMES = {1: "mon", 2: "tue", 3: "wed", 4: "thu", 5: "fri", 6: "sat", 7: "sun"}
@@ -35,6 +35,11 @@ _SAFE_TEXT = re.compile(r"[^0-9A-Za-zÀ-ÿ _.\-]")
 def safe(value: str | None) -> str:
     """Remove caracteres que poderiam injetar comandos no dialplan / conf."""
     return _SAFE.sub("", value or "")
+
+
+def conf_value(value: str) -> str:
+    """Valor livre (ex.: senha) num .conf: ';' abre comentário, então vai escapado. Quebras de linha são barradas na API."""
+    return (value or "").replace("\r", "").replace("\n", "").replace(";", "\\;")
 
 
 def _hhmm(value: str) -> str:
@@ -163,6 +168,44 @@ def _pjsip_intercom(ic: Intercom, tenant: Tenant) -> str:
         lines += ["max_contacts=1", "remove_existing=yes", "", f"[{ep}]", "type=auth", "auth_type=userpass",
                   f"username={ic.sip_user}", f"password={safe(ic.secret)}"]
     return "\n".join(lines) + "\n"
+
+
+def _pjsip_gateway(gw: SipGateway, tenant: Tenant) -> str:
+    """Conta de outro PABX sem WebSocket: o Asterisk registra nela (gw_{id}) e o webphone fala com gw_{id}w."""
+    ep, web = gw.endpoint, gw.endpoint + "w"
+    host, user = safe(gw.host), safe(gw.username)
+    port = gw.port or 5060
+    transport = gw.transport if gw.transport in ("udp", "tcp") else "udp"
+    common = [f"accountcode={tenant.slug}", "direct_media=no", "rtp_symmetric=yes", "force_rport=yes", "rewrite_contact=yes"]
+    return "\n".join([
+        f"; Webphone de {user}@{host} via servidor ({tenant.name})",
+        f"[{ep}]", "type=endpoint", f"transport=transport-{transport}", f"context=gw-in-{gw.id}", "disallow=all", "allow=alaw,ulaw",
+        "dtmf_mode=rfc4733", f"outbound_auth={ep}", f"aors={ep}", f"from_user={user}", f"from_domain={host}", *common, "",
+        f"[{ep}]", "type=aor", f"contact=sip:{host}:{port}", "",
+        f"[{ep}]", "type=auth", "auth_type=userpass", f"username={safe(gw.auth_username or gw.username)}", f"password={conf_value(gw.password)}", "",
+        f"[{ep}]", "type=registration", f"transport=transport-{transport}", f"outbound_auth={ep}", f"server_uri=sip:{host}:{port}",
+        f"client_uri=sip:{user}@{host}:{port}", f"contact_user={user}", "retry_interval=30", "forbidden_retry_interval=300",
+        "fatal_retry_interval=300", "expiration=300", "line=yes", f"endpoint={ep}", "",
+        f"[{web}]", "type=endpoint", f"context=gw-out-{gw.id}", "disallow=all", "allow=ulaw,alaw", f"auth={web}", f"aors={web}",
+        "dtmf_mode=rfc4733", *common, "webrtc=yes", "dtls_auto_generate_cert=yes", "rtp_timeout=30", "rtp_timeout_hold=600", "",
+        f"[{web}]", "type=auth", "auth_type=userpass", f"username={web}", f"password={safe(gw.secret)}", "",
+        f"[{web}]", "type=aor", "max_contacts=3", "remove_existing=yes", "qualify_frequency=60", "",
+    ])
+
+
+def _gateway_dialplan(gw: SipGateway) -> str:
+    """Tudo que o webphone disca vai para o PABX externo; tudo que chega da conta toca no webphone."""
+    any_num = "_[*#+0-9a-zA-Z]!"
+    return "\n".join([
+        f"[gw-out-{gw.id}]",
+        f"exten => {any_num},1,Dial(PJSIP/${{EXTEN}}@{gw.endpoint},120)",
+        " same => n,Hangup()",
+        "",
+        f"[gw-in-{gw.id}]",
+        f"exten => {any_num},1,Gosub(sub-ext,s,1({gw.endpoint}w,60))",
+        " same => n,Hangup()",
+        "",
+    ])
 
 
 def _pjsip_trunk(trunk: Trunk, tenant: Tenant) -> str:
@@ -589,6 +632,9 @@ def generate(db: Session) -> GeneratedConfig:
             ext_parts.append(_intercom_dialplan(tenant, intercoms))
         for c in campaigns:
             ext_parts.append(campaign_dialplan(c, tenant, audios))
+        for gw in db.scalars(select(SipGateway).where(SipGateway.tenant_id == tid).order_by(SipGateway.id)):
+            pjsip_parts.append(_pjsip_gateway(gw, tenant))
+            ext_parts.append(_gateway_dialplan(gw))
         queue_parts.append(_queues_conf(tenant, queues, {e.id: e for e in extensions}))
 
     return GeneratedConfig(

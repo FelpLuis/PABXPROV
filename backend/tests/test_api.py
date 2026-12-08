@@ -424,3 +424,27 @@ def test_live_snapshot_shares_ami_lists(client, admin, tenant, monkeypatch):
 def test_static_revalidated(client):
     assert client.get("/static/styles.css").headers["cache-control"] == "no-cache"
     assert client.get("/webphone").headers["cache-control"] == "no-cache"
+
+
+def test_webphone_gateway_other_pbx_without_websocket(client, admin, root):
+    from .conftest import TMP
+
+    assert client.get("/api/webphone/gateway", headers=admin).json() is None
+    body = {"host": "pabx.erasoft.local", "username": "206", "password": "s;e@cr#t"}
+    assert client.put("/api/webphone/gateway", json={**body, "password": ""}, headers=admin).status_code == 400  # 1ª vez exige senha
+    assert client.put("/api/webphone/gateway", json={**body, "password": "a\nb"}, headers=admin).status_code == 422  # sem quebra de linha
+    gw = client.put("/api/webphone/gateway", json=body, headers=admin).json()
+    assert gw["sip_username"] == "gw_1w" and gw["sip_password"] and "password" not in gw
+    # salvar de novo sem senha mantém a atual
+    client.put("/api/webphone/gateway", json={**body, "password": "", "port": 5070}, headers=admin)
+
+    pjsip = (TMP / "conf" / "pjsip_pabx.conf").read_text()
+    dp = (TMP / "conf" / "extensions_pabx.conf").read_text()
+    assert "password=s\;e@cr#t" in pjsip  # ';' escapado: não vira comentário
+    assert "server_uri=sip:pabx.erasoft.local:5070" in pjsip and "client_uri=sip:206@pabx.erasoft.local:5070" in pjsip
+    assert "webrtc=yes" in pjsip.split("[gw_1w]")[1]
+    assert "Dial(PJSIP/${EXTEN}@gw_1,120)" in dp and "Gosub(sub-ext,s,1(gw_1w,60))" in dp
+    # cada usuário só vê a própria conta
+    assert client.get("/api/webphone/gateway", headers=root).json() is None
+    assert client.delete("/api/webphone/gateway", headers=admin).status_code == 204
+    assert "gw_1" not in (TMP / "conf" / "pjsip_pabx.conf").read_text()

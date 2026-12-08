@@ -196,6 +196,29 @@ class Intercom(Base):
     active: Mapped[bool] = mapped_column(Boolean, default=True)
 
 
+class SipGateway(Base):
+    """Conta SIP de outro PABX sem WebSocket (ex.: Erasoft): o Asterisk registra nela, como um softphone,
+    e faz a ponte com o webphone do usuário (WebRTC <-> SIP UDP/TCP)."""
+
+    __tablename__ = "sip_gateways"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    tenant_id: Mapped[int] = mapped_column(ForeignKey("tenants.id", ondelete="CASCADE"), index=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), unique=True)
+    host: Mapped[str] = mapped_column(String(120))
+    port: Mapped[int] = mapped_column(Integer, default=5060)
+    transport: Mapped[str] = mapped_column(String(10), default="udp")
+    username: Mapped[str] = mapped_column(String(80))
+    auth_username: Mapped[str | None] = mapped_column(String(80))
+    password: Mapped[str] = mapped_column(String(120))  # da conta externa (o Asterisk precisa dela para registrar)
+    display_name: Mapped[str | None] = mapped_column(String(80))
+    secret: Mapped[str] = mapped_column(String(40))  # senha do endpoint WebRTC gw_{id}w, só para o dono
+
+    @property
+    def endpoint(self) -> str:
+        return f"gw_{self.id}"
+
+
 class Queue(Base):
     """Fila de atendimento (call center)."""
 

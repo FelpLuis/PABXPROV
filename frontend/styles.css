@@ -510,6 +510,9 @@ input, select, textarea { background: color-mix(in oklab, var(--surface) 70%, tr
 .wp:not(.in-call) #wp-mute, .wp:not(.in-call) #wp-hold, .wp:not(.in-call) #wp-hangup { display: none; }
 .wp-xfer { display: none; order: -1; gap: 6px; justify-content: center; width: 100%; }
 .wp.xfer .wp-xfer { display: flex; }
+.wp-consult { display: none; order: -1; flex-wrap: wrap; gap: 6px; justify-content: center; width: 100%; }
+.wp-consult > span { width: 100%; text-align: center; font-size: 12px; color: var(--muted); }
+.wp.consult .wp-consult { display: flex; }
 html.wp-app .wp.kp.xfer .wp-round > #wp-transfer { display: grid; background: var(--brand-soft); color: var(--accent); }
 html.wp-app .wp.xfer #wp-kp { display: none; }
 @media (max-width: 720px) {

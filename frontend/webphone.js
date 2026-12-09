@@ -132,9 +132,6 @@ function wpBindMedia(pc) {
 
 function wpAttach(session, incoming, request) {
   WP.session = session; WP.muted = false; WP.held = false;
-  // ligação que está de fato no PABX externo (Erasoft): transfere pelos códigos dele; porteiro/ramais UPDOWN, por REFER
-  const peer = session.remote_identity.uri.user;
-  WP.viaGw = !!WP.cfg.gateway && (incoming ? request?.getHeader("X-PABX-Gateway") === "1" : !wpIntercom(peer) && !/^\*[567]/.test(peer));
   const started = Date.now();
   let answeredAt = 0;
   // teclas que quem ligou digitou desde a URA (só no PABX UPDOWN)
@@ -200,6 +197,7 @@ function wpAttach(session, incoming, request) {
     }
     wpState(`Encerrada${why}`);
     WP.session = null;
+    if (WP.consult) wpConsultEnd(true); // quem estava em espera desligou: encerra a consulta também
     setTimeout(() => {
       if (WP.session) return;
       wp$("wp").classList.remove("in-call", "kp", "xfer");
@@ -238,6 +236,68 @@ async function wpDial(target) {
     rtcOfferConstraints: { offerToReceiveAudio: true, offerToReceiveVideo: !!wpIntercom(target) },
     pcConfig: wpPc(),
   });
+}
+
+// ---------------------------------------------------------------- transferência consultada
+// Como num telefone IP: a ligação fica em espera, uma 2ª ligação vai ao destino e "Completar" une as duas
+// (REFER com Replaces). Tudo no servidor UPDOWN: não depende dos códigos de transferência do PABX externo.
+function wpShowConsult(text) {
+  wp$("wp-consult-state").textContent = text;
+  wp$("wp").classList.toggle("consult", !!text);
+}
+
+async function wpConsult(target) {
+  const orig = WP.session;
+  orig.hold();
+  WP.held = true; wp$("wp-hold").classList.add("on");
+  wpShowConsult(`Chamando ${target}…`);
+  const mediaStream = await wpMedia();
+  const consult = WP.ua.call(`sip:${target}@${WP.cfg.domain}`, { mediaStream, pcConfig: wpPc(),
+    rtcOfferConstraints: { offerToReceiveAudio: true, offerToReceiveVideo: false } });
+  WP.consult = consult;
+  if (consult.connection) wpBindMedia(consult.connection);
+  consult.on("peerconnection", (e) => wpBindMedia(e.peerconnection));
+  let iceTimer;
+  consult.on("icecandidate", (e) => { clearTimeout(iceTimer); iceTimer = setTimeout(e.ready, 1000); });
+  consult.on("progress", () => wpShowConsult(`Tocando em ${target}…`));
+  consult.on("accepted", () => wpShowConsult(`Falando com ${target}`));
+  const gone = (e) => {
+    if (WP.consult !== consult) return;
+    if (e?.cause && e.cause !== "Terminated") toast(`${target} não atendeu (${e.cause})`, true);
+    wpConsultEnd();
+  };
+  consult.on("ended", gone);
+  consult.on("failed", gone);
+}
+
+// cancela a consulta e volta para quem estava em espera (ou só encerra, se essa ligação já caiu)
+function wpConsultEnd(origGone = false) {
+  const consult = WP.consult;
+  WP.consult = null;
+  wpShowConsult("");
+  if (consult && !consult.isEnded()) try { consult.terminate(); } catch { /* já encerrada */ }
+  consult?.connection?.getSenders().forEach((s) => s.track && s.track.stop());
+  const orig = WP.session;
+  if (origGone || !orig) return;
+  orig.unhold();
+  WP.held = false; wp$("wp-hold").classList.remove("on");
+  const tracks = orig.connection?.getReceivers().map((r) => r.track).filter((t) => t && t.kind === "audio");
+  if (tracks?.length) wp$("wp-audio").srcObject = new MediaStream(tracks); // volta a ouvir quem estava em espera
+}
+
+function wpConsultComplete() {
+  const orig = WP.session, consult = WP.consult;
+  if (!orig || !consult) return;
+  if (!consult.isEstablished()) return toast("Aguarde o destino atender (ou use Transferir)", true);
+  orig.refer(consult.remote_identity.uri, { replaces: consult, eventHandlers: {
+    requestSucceeded: () => { // o servidor uniu as duas pontas: este aparelho sai das duas ligações
+      WP.consult = null; wpShowConsult("");
+      consult.connection?.getSenders().forEach((t) => t.track && t.track.stop());
+      [consult, orig].forEach((s) => { try { if (!s.isEnded()) s.terminate(); } catch { /* já encerrada */ } });
+      toast("Transferência concluída");
+    },
+    requestFailed: () => toast("O servidor recusou a transferência", true),
+  } });
 }
 
 // ---------------------------------------------------------------- sons de telefone (padrão brasileiro)
@@ -300,7 +360,8 @@ function wpKey(k) {
   if (DTMF_HZ[k]) wpBeep(DTMF_HZ[k], 0.12, 0.12); // tom de tecla, como no telefone
   if (WP_ONLY && navigator.vibrate) navigator.vibrate(8); // toque leve no celular
   // no modo transferir o teclado digita o destino em vez de mandar tom
-  if (WP.session && WP.session.isEstablished() && !wp$("wp").classList.contains("xfer")) WP.session.sendDTMF(k, { transportType: WP.cfg.dtmf });
+  const s = WP.consult || WP.session; // durante a consulta as teclas vão para o destino
+  if (s && s.isEstablished() && !wp$("wp").classList.contains("xfer")) s.sendDTMF(k, { transportType: WP.cfg.dtmf });
   else wp$("wp-number").value += k;
 }
 
@@ -435,7 +496,7 @@ function wpInit() {
     else if (e.key === "Enter" && !WP.session) wpDial();
   });
   wp$("wp-number").onkeydown = (e) => { if (e.key === "Enter") wpDial(); };
-  wp$("wp-hangup").onclick = () => WP.session && WP.session.terminate();
+  wp$("wp-hangup").onclick = () => (WP.consult ? wpConsultEnd() : WP.session && WP.session.terminate()); // na consulta, desliga só o destino
   wp$("wp-answer").onclick = async () => {
     const session = WP.session;
     if (!session || session.isEstablished() || WP.answering) return;
@@ -464,7 +525,6 @@ function wpInit() {
     const on = !wp$("wp").classList.contains("xfer");
     wp$("wp").classList.toggle("xfer", on);
     wp$("wp").classList.toggle("kp", on);
-    wp$("wp-xfer").querySelector("[data-xfer=attended]").classList.toggle("hidden", !WP.viaGw);
     wp$("wp-number").value = "";
     if (on) wp$("wp-number").focus();
   };
@@ -474,10 +534,7 @@ function wpInit() {
     if (!b || !WP.session || !WP.session.isEstablished()) return;
     if (!target) return toast("Digite o ramal de destino", true);
     const attended = b.dataset.xfer === "attended";
-    if (attended) { // consultada no outro PABX (Erasoft): código *4 + ramal do próprio PABX
-      try { WP.session.sendDTMF("*4" + target.replace(/[^0-9*#]/g, ""), { transportType: WP.cfg.dtmf, duration: 160, interToneGap: 120 }); }
-      catch { return toast("O áudio ainda está conectando, tente de novo em instantes", true); }
-    } else { // direta: REFER; o servidor repassa ao PABX externo quando a ligação está nele
+    if (attended) { wpConsult(target); } else { // direta: REFER; o servidor repassa ao PABX externo quando a ligação está nele
       const session = WP.session;
       session.refer(`sip:${target}@${WP.cfg.domain}`, { eventHandlers: {
         // aceita (202): a ligação já é do destino, este lado sai como num telefone comum
@@ -485,9 +542,13 @@ function wpInit() {
         requestFailed: () => toast(`A transferência para ${target} foi recusada`, true),
       } });
     }
-    toast(attended ? `Chamando ${target}: fale com ele e desligue para completar a transferência` : `Transferindo para ${target}`);
+    if (!attended) toast(`Transferindo para ${target}`);
     wp$("wp").classList.remove("xfer", "kp");
     wp$("wp-number").value = "";
+  };
+  wp$("wp-consult").onclick = (e) => {
+    const b = e.target.closest("[data-consult]");
+    if (b) b.dataset.consult === "complete" ? wpConsultComplete() : wpConsultEnd();
   };
   wp$("wp-door").onclick = () => {
     const code = wp$("wp-door").dataset.code;

@@ -165,7 +165,7 @@ A conta do webphone vem do **cadastro do usuário no painel**: no app/EXE/navega
   - Os **porteiros continuam funcionando**: o ramal UPDOWN do usuário (porteiro, filas) toca no mesmo webphone, com
     vídeo e "Abrir porta"; discar o número de um porteiro vai para ele, o resto vai para o outro PABX.
   - Ligações pelo outro PABX são **gravadas** e entram no relatório como entrada/saída.
-  - **Transferir** usa REFER (o outro PABX transfere a ligação); "Consultar antes" envia `*4` + ramal.
+  - **Transferir** usa REFER (o outro PABX transfere a ligação). **Consultar antes** põe a ligação em espera, liga para o destino pelo webphone e "Completar transferência" une as duas no servidor UPDOWN (REFER com Replaces) — não depende dos códigos `*1`/`*4` do outro PABX; o botão vermelho durante a consulta desliga só o destino.
   - Telefones/softphones registrados direto no outro PABX (ex.: MicroSIP no Erasoft) não passam pelo UPDOWN: não dá
     para escutar nem gravar.
 - No webphone, ⚙ tem só microfone/alto-falante, não perturbe (recusa só ligações externas), atendimento automático e,

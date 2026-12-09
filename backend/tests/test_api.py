@@ -477,3 +477,18 @@ def test_webphone_gateway_other_pbx_without_websocket(client, admin, root):
     assert client.delete(url, headers=admin).status_code == 204
     assert client.get("/api/webphone/gateway", headers=admin).json() is None
     assert "gw_1" not in (TMP / "conf" / "pjsip_pabx.conf").read_text()
+
+
+def test_desktop_login_persists_until_revoked(client, admin, tenant):
+    import jwt as pyjwt
+
+    r = client.post("/api/users", json={"name": "Op", "email": "op@acme.com", "password": "op123456", "role": "agent", "tenant_id": tenant["id"]}, headers=admin)
+    uid = r.json()["id"]
+    tok = client.post("/api/auth/login?persist=true", data={"username": "op@acme.com", "password": "op123456"}).json()["access_token"]
+    assert "exp" not in pyjwt.decode(tok, options={"verify_signature": False})  # não expira
+    h = {"Authorization": f"Bearer {tok}"}
+    assert client.get("/api/auth/me", headers=h).status_code == 200
+    assert client.post(f"/api/users/{uid}/revoke", headers=h).status_code == 403  # agente não revoga
+    assert client.post(f"/api/users/{uid}/revoke", headers=admin).json() == {"revoked": 1}
+    assert client.get("/api/auth/me", headers=h).status_code == 401
+    assert client.get(f"/api/calls/1/recording?token={tok}").status_code == 401

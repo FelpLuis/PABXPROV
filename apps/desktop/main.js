@@ -82,7 +82,7 @@ function setAutostart(on) {
 function trayMenu() {
   tray.setContextMenu(Menu.buildFromTemplate([
     { label: "Abrir webphone", click: () => { win.show(); win.focus(); } },
-    { label: "Trocar servidor / conta…", click: () => { win.show(); win.loadFile(path.join(__dirname, "setup.html")); } },
+    { label: "Trocar servidor…", click: () => { win.show(); win.loadFile(path.join(__dirname, "setup.html")); } },
     { type: "separator" },
     { label: "Iniciar com o Windows", type: "checkbox", checked: app.getLoginItemSettings({ args: ["--hidden"] }).openAtLogin,
       click: (m) => setAutostart(m.checked) },

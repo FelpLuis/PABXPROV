@@ -115,7 +115,8 @@ async function guard(fn) {
 async function login(ev) {
   ev.preventDefault();
   const form = new FormData(ev.target);
-  const res = await fetch("/api/auth/login", { method: "POST", body: new URLSearchParams(form) });
+  // app do Windows: login sem prazo, só sai quando o administrador clica em "Revogar acesso" (Usuários)
+  const res = await fetch(`/api/auth/login${window.PabxNative?.frameless ? "?persist=true" : ""}`, { method: "POST", body: new URLSearchParams(form) });
   const data = await res.json().catch(() => ({}));
   if (!res.ok) { $("#login-error").textContent = data.detail || "Falha no login"; return; }
   state.token = data.access_token;
@@ -129,6 +130,7 @@ function logout() {
   localStorage.removeItem("pabx_token");
   localStorage.removeItem("pabx_user");
   if (window.wpStop) wpStop();
+  clearInterval(state.revokeTimer);
   state.token = null; state.user = null;
   closeTour();
   $("#app-view").classList.add("hidden");
@@ -1009,7 +1011,12 @@ pages.users = async (el) => {
       { label: "Nome", key: "name" }, { label: "E-mail", key: "email" },
       { label: "Perfil", render: (r) => esc(Object.fromEntries(roles)[r.role] || r.role) },
       { label: "Ativo", render: (r) => yesNo(r.active) },
-    ], rows, (r) => editBtns(r.id))}`;
+    ], rows, (r) => `<button class="btn small" data-revoke="${r.id}" title="Desloga o usuário do webphone do Windows">${ic("logout", "sm")}Revogar acesso</button>${editBtns(r.id)}`)}`;
+  el.querySelectorAll("[data-revoke]").forEach((b) => (b.onclick = () => guard(async () => {
+    if (!confirm("Revogar o acesso deste usuário? O webphone do Windows dele volta para a tela de login.")) return;
+    const r = await api("POST", `/users/${b.dataset.revoke}/revoke`, undefined, { tenant: false });
+    toast(r.revoked ? `Acesso revogado (${r.revoked} login${r.revoked > 1 ? "s" : ""} encerrado${r.revoked > 1 ? "s" : ""})` : "Nenhum login ativo no app do Windows");
+  })));
   const save = async (d, id, hadGw) => {
     const t = (k) => (d[k] || "").trim();
     const gw = { domain: t("gw_domain"), username: t("gw_username"), auth_username: t("gw_auth_username") || null, password: d.gw_password || "" };
@@ -1437,6 +1444,9 @@ async function boot() {
     document.body.classList.add("wp-only");
     document.title = `Webphone · ${state.branding.company_name}`;
     if (window.wpStart) wpStart();
+    // app do Windows fica logado: confere a cada minuto se o administrador revogou o acesso (401 -> tela de login)
+    clearInterval(state.revokeTimer);
+    if (window.PabxNative?.frameless) state.revokeTimer = setInterval(() => api("GET", "/auth/me", undefined, { tenant: false }).catch(() => {}), 60000);
     return;
   }
   await guard(loadTenants);

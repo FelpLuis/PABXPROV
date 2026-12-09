@@ -9,7 +9,7 @@ from sqlalchemy.orm import Session
 
 from .. import schemas
 from ..db import get_db
-from ..models import CallRecord, Campaign, Extension, Tenant, Trunk, User
+from ..models import AppSession, CallRecord, Campaign, Extension, Tenant, Trunk, User
 from ..security import create_token, get_current_user, hash_password, require_admin, require_superadmin, verify_password
 from .common import audit, schedule_apply
 from .webphone import GatewayIn, _gateway_out, _my_gateway, delete_user_gateway, save_user_gateway
@@ -26,7 +26,10 @@ LOGIN_MAX, LOGIN_WINDOW = 10, 15 * 60
 
 
 @router.post("/auth/login", response_model=schemas.TokenOut, tags=["auth"])
-def login(request: Request, form: OAuth2PasswordRequestForm = Depends(), db: Session = Depends(get_db)):
+def login(
+    request: Request, form: OAuth2PasswordRequestForm = Depends(), persist: bool = False, db: Session = Depends(get_db)
+):
+    """persist=true (app do Windows): login sem prazo, encerrado só por "Revogar acesso" no painel."""
     ip = request.client.host if request.client else "?"
     now = time.monotonic()
     fails = [t for t in LOGIN_FAILS.get(ip, []) if now - t < LOGIN_WINDOW]
@@ -42,7 +45,13 @@ def login(request: Request, form: OAuth2PasswordRequestForm = Depends(), db: Ses
         tenant = db.get(Tenant, user.tenant_id)
         if not tenant or not tenant.active:
             raise HTTPException(403, "Empresa suspensa. Contate seu fornecedor.")
-    return schemas.TokenOut(access_token=create_token(user), user=schemas.UserOut.model_validate(user))
+    sid = None
+    if persist:
+        sess = AppSession(user_id=user.id)
+        db.add(sess)
+        db.commit()
+        sid = sess.id
+    return schemas.TokenOut(access_token=create_token(user, sid), user=schemas.UserOut.model_validate(user))
 
 
 @router.get("/auth/me", response_model=schemas.UserOut, tags=["auth"])
@@ -253,6 +262,16 @@ def _target_user(user_id: int, user: User, db: Session) -> User:
     if not target or (user.role != "superadmin" and target.tenant_id != user.tenant_id):
         raise HTTPException(404, "Usuário não encontrado")
     return target
+
+
+@router.post("/users/{user_id}/revoke", tags=["usuários"])
+def revoke_user_sessions(user_id: int, user: User = Depends(require_admin), db: Session = Depends(get_db)):
+    """Desloga o usuário dos apps do Windows (logins sem prazo)."""
+    target = _target_user(user_id, user, db)
+    n = db.query(AppSession).filter(AppSession.user_id == target.id).delete()
+    audit(db, user, target.tenant_id, "usuario.revogar", target.email)
+    db.commit()
+    return {"revoked": n}
 
 
 @router.get("/users/{user_id}/gateway", tags=["usuários"])

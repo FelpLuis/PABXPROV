@@ -198,6 +198,7 @@ que abrir. A tela do webphone (botões, layout) vem do servidor e já muda com `
 | Em segundo plano | fecha para a bandeja; opção "Iniciar com o Windows" | serviço em primeiro plano + pedido para ignorar economia de bateria |
 | Chamada recebida | notificação do Windows e janela em destaque | notificação em tela cheia |
 | Atualização | **automática**: confere `/downloads/versions.json` ao abrir e a cada 4 h; baixa (com o certificado fixado) e instala em silêncio fora de ligação, reabrindo sozinho | manual: instalar o APK novo por cima |
+| Login | **fica logado sem prazo**; só sai quando o administrador clica em **Revogar acesso** (Usuários) — o app volta à tela de login em até 1 min | como no navegador (expira em 12 h) |
 
 - **Assinatura do Android:** `apps/android/release.keystore` + `keystore.properties` (fora do Git). Guarde-os:
   atualizações do APK precisam da mesma chave, senão o Android recusa instalar por cima.

@@ -11,7 +11,6 @@ from pathlib import Path
 from time import monotonic as _monotonic
 from zoneinfo import ZoneInfo
 
-import jwt
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, UploadFile
 from fastapi.responses import FileResponse, StreamingResponse
 from pydantic import BaseModel
@@ -24,7 +23,7 @@ from ..config import get_settings
 from ..db import SessionLocal, get_db
 from ..dialer.engine import get_engine
 from ..models import AudioFile, CallRecord, Campaign, Extension, Intercom, SipGateway, Tenant, User
-from ..security import get_current_user, require_admin, require_supervisor, resolve_tenant_id
+from ..security import get_current_user, require_admin, require_supervisor, resolve_tenant_id, user_from_token
 from .common import audit, tenant_scope
 
 router = APIRouter()
@@ -112,12 +111,8 @@ def export_calls(
 
 def _user_from_query_token(token: str = Query(...), db: Session = Depends(get_db)) -> User:
     """<audio src=...> não envia header Authorization; aceita ?token= nas gravações."""
-    try:
-        payload = jwt.decode(token, get_settings().secret_key, algorithms=["HS256"])
-        user = db.get(User, int(payload["sub"]))
-    except (jwt.PyJWTError, KeyError, ValueError):
-        raise HTTPException(401, "Token inválido") from None
-    if not user or not user.active:
+    user = user_from_token(token, db)
+    if not user:
         raise HTTPException(401, "Token inválido")
     return user
 

@@ -233,7 +233,7 @@ def test_intercom_virtual_trunk(client, admin):
     assert "match=192.168.0.50" in pjsip and "dtmf_mode=info" in pjsip
     reg = pjsip.split(f"[{sip_user}]")  # porteiro com registro: endpoint/aor/auth com o nome do usuário numérico
     assert "context=from-intercom-acme" in reg[1] and f"aors={sip_user}" in reg[1] and f"username={sip_user}" in "".join(reg[1:4])
-    assert "[from-intercom-acme]" in dp and "exten => _[*0-9].,1,Set(__PABX_TENANT=acme)" in dp
+    assert "[from-intercom-acme]" in dp and "exten => _[*#+0-9a-zA-Z]!,1,Set(__PABX_TENANT=acme)" in dp and "DIALPLAN_EXISTS(t-acme,${EXTEN},1)" in dp
     assert "Goto(ic-default-acme-${PABX_IC},s,1)" in dp
     assert "[ic-default-acme-9000]\nexten => s,1,Goto(t-acme,1001,1)" in dp
     assert "exten => 9000,1,NoOp(Interfone 9000)" in dp and f"Gosub(sub-ext,s,1({sip_user},30))" in dp

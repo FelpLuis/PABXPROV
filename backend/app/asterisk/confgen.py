@@ -498,15 +498,18 @@ def _tenant_dialplan(
 
 
 def _intercom_dialplan(tenant: Tenant, intercoms: list[Intercom]) -> str:
-    """Chamadas vindas dos porteiros: qualquer número interno da empresa; sem número, o destino padrão."""
+    """Chamadas vindas dos porteiros: número interno da empresa que existe vai direto; qualquer outro
+    (ex.: Hikvision disca "1", "0" ou o nº do apartamento ao apertar o botão) cai no destino padrão do interfone."""
     slug = tenant.slug
     out = [
         f"[from-intercom-{slug}]",
-        f"exten => _[*0-9].,1,Set(__PABX_TENANT={slug})",
+        f"exten => _[*#+0-9a-zA-Z]!,1,Set(__PABX_TENANT={slug})",
         f" same => n,Gosub(sub-tenant-limit,s,1({slug},{tenant.max_channels}))",
-        f" same => n,Goto(t-{slug},${{EXTEN}},1)",
+        f" same => n,GotoIf(${{DIALPLAN_EXISTS(t-{slug},${{EXTEN}},1)}}?t-{slug},${{EXTEN}},1)",
+        f" same => n,Goto(ic-default-{slug}-${{PABX_IC}},s,1)",
         f"exten => s,1,Set(__PABX_TENANT={slug})",
         f" same => n,Goto(ic-default-{slug}-${{PABX_IC}},s,1)",
+        "exten => h,1,NoOp()",  # o padrão acima também casaria com "h"
         "",
     ]
     for ic in intercoms:

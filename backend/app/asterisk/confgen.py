@@ -499,13 +499,14 @@ def _tenant_dialplan(
 
 def _intercom_dialplan(tenant: Tenant, intercoms: list[Intercom]) -> str:
     """Chamadas vindas dos porteiros: número interno da empresa que existe vai direto; qualquer outro
-    (ex.: Hikvision disca "1", "0" ou o nº do apartamento ao apertar o botão) cai no destino padrão do interfone."""
+    (ex.: Hikvision disca "1", "0", o nº do apartamento ou o próprio número ao apertar o botão) cai no destino padrão."""
     slug = tenant.slug
     out = [
         f"[from-intercom-{slug}]",
         f"exten => _[*#+0-9a-zA-Z]!,1,Set(__PABX_TENANT={slug})",
         f" same => n,Gosub(sub-tenant-limit,s,1({slug},{tenant.max_channels}))",
-        f" same => n,GotoIf(${{DIALPLAN_EXISTS(t-{slug},${{EXTEN}},1)}}?t-{slug},${{EXTEN}},1)",
+        # o próprio número do porteiro (ex.: Hikvision com o botão chamando 9004) também vai para o destino padrão
+        f' same => n,GotoIf($[${{DIALPLAN_EXISTS(t-{slug},${{EXTEN}},1)}} & "${{EXTEN}}" != "${{PABX_IC}}"]?t-{slug},${{EXTEN}},1)',
         f" same => n,Goto(ic-default-{slug}-${{PABX_IC}},s,1)",
         f"exten => s,1,Set(__PABX_TENANT={slug})",
         f" same => n,Goto(ic-default-{slug}-${{PABX_IC}},s,1)",

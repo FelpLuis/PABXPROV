@@ -185,7 +185,8 @@ def _pjsip_gateway(gw: SipGateway, tenant: Tenant) -> str:
         f"[{ep}]", "type=auth", "auth_type=userpass", f"username={safe(gw.auth_username or gw.username)}", f"password={conf_value(gw.password)}", "",
         f"[{ep}]", "type=registration", f"transport=transport-{transport}", f"outbound_auth={ep}", f"server_uri=sip:{host}:{port}",
         f"client_uri=sip:{user}@{host}:{port}", f"contact_user={user}", "retry_interval=30", "forbidden_retry_interval=300",
-        "fatal_retry_interval=300", "expiration=300", "line=yes", f"endpoint={ep}", "",
+        # nunca desiste: o padrão para após 10 falhas / 1ª recusa e o PABX externo ficaria offline até reiniciar
+        "fatal_retry_interval=300", "max_retries=1000000", "auth_rejection_permanent=no", "expiration=300", "line=yes", f"endpoint={ep}", "",
         f"[{web}]", "type=endpoint", f"context=gw-out-{gw.id}", "disallow=all", "allow=ulaw,alaw,vp8,h264", "max_video_streams=1", f"auth={web}", f"aors={web}",
         "dtmf_mode=rfc4733", f"callerid={user}", *common,  # relatório mostra a conta (ex.: 206), não "gw_1w"
         "webrtc=yes", "dtls_auto_generate_cert=yes", "rtp_timeout=30", "rtp_timeout_hold=600", "",
@@ -286,6 +287,8 @@ def _pjsip_trunk(trunk: Trunk, tenant: Tenant) -> str:
             "retry_interval=60",
             "forbidden_retry_interval=600",
             "fatal_retry_interval=600",
+            "max_retries=1000000",
+            "auth_rejection_permanent=no",
             "expiration=3600",
             "line=yes",
             f"endpoint={ep}",

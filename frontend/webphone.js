@@ -58,6 +58,7 @@ async function wpStart() {
   } catch (e) {
     WP.starting = false;
     WP.error = e.message;
+    if (state.token) WP.retry = setTimeout(wpStart, 15000); // servidor/rede fora (ex.: PC acabou de ligar): tenta de novo
     wpStatus("Indisponível", "bad");
     wp$("wp-me").textContent = "Webphone";
     wp$("wp-status").title = e.message;
@@ -81,6 +82,7 @@ async function wpStart() {
   }
   WP.ua.on("connecting", () => wpStatus("Conectando…", "warn"));
   WP.ua.on("registered", () => {
+    WP.lastOk = Date.now();
     wpStatus(wpPrefs().dnd ? "Não perturbe" : "Online", wpPrefs().dnd ? "away" : "ok");
     if (WP.cfg?.gateway) setTimeout(wpGatewayCheck, 4000); // o webphone entrou no servidor; confere o registro no PABX externo
   });
@@ -107,6 +109,7 @@ async function wpStart() {
 }
 
 function wpStop() {
+  clearTimeout(WP.retry);
   if (WP.session) try { WP.session.terminate(); } catch { /* já encerrada */ }
   if (WP.ua) { WP.ua.removeAllListeners(); WP.ua.stop(); } // sem eventos tardios sobrescrevendo o status
   WP.ua = null; WP.cfg = null;
@@ -404,9 +407,26 @@ async function wpHistory() {
 
 async function wpGatewayCheck() {
   const g = await api("GET", "/webphone/gateway", undefined, { tenant: false }).catch(() => null);
-  if (g && g.status !== "registrado" && WP.cfg?.gateway) wpStatus(`PABX externo: ${g.status}`, "warn");
+  if (!g || !WP.cfg?.gateway || !WP.ua?.isRegistered()) return g;
+  if (g.status !== "registrado") wpStatus(`PABX externo: ${g.status}`, "warn");
+  else wpStatus(wpPrefs().dnd ? "Não perturbe" : "Online", wpPrefs().dnd ? "away" : "ok"); // voltou
   return g;
 }
+
+// Vigia: depois de a noite toda ligado (suspensão, troca de rede, servidor reiniciado) o registro pode cair
+// sem o JsSIP tentar de novo. Fora de ligação, recria a conexão se ficou mais de 45 s sem registro.
+function wpRestart() {
+  if (!WP.ua || WP.session || WP.starting) return;
+  WP.ua.removeAllListeners(); WP.ua.stop();
+  WP.ua = null;
+  wpStart();
+}
+setInterval(() => {
+  if (!WP.ua) return;
+  if (WP.ua.isRegistered()) { WP.lastOk = Date.now(); if (WP.cfg?.gateway) wpGatewayCheck(); }
+  else if (Date.now() - (WP.lastOk || 0) > 45000) { WP.lastOk = Date.now(); wpRestart(); }
+}, 60000);
+addEventListener("online", () => WP.ua && !WP.ua.isRegistered() && wpRestart()); // a rede voltou
 
 async function wpFillSettings() {
   const f = wp$("wp-settings");

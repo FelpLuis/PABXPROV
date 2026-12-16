@@ -27,6 +27,13 @@ newest() { ls -t "$@" | head -1; } # dist/ guarda versões antigas: publica só 
 cp "$(newest "$SRC_DIR"/apps/desktop/dist/UPDOWN-Webphone-Setup-*.exe)" "$DEST/UPDOWN-Webphone-Setup.exe"
 cp "$(newest "$SRC_DIR"/apps/desktop/dist/UPDOWN-Webphone-*-win64-portatil.zip)" "$DEST/UPDOWN-Webphone-portatil.zip"
 
+# instalador .bat já apontado para este servidor (endereço + certificado fixado): o usuário só faz o login
+[ -f /etc/pabx/pabx.env ] && . /etc/pabx/pabx.env
+SERVER_URL="${SERVER_URL:-$( [ "${PANEL_TLS:-1}" = 1 ] && echo https || echo http )://${EXTERNAL_IP:-$(hostname -I | awk '{print $1}')}:${PANEL_PORT:-48443}}"
+FP=""
+[ -f /etc/pabx/tls/cert.pem ] && FP="sha256/$(openssl x509 -in /etc/pabx/tls/cert.pem -outform der | openssl dgst -sha256 -binary | base64)"
+sed -e "s|__SERVER__|$SERVER_URL|" -e "s|__FP__|$FP|" -e 's/$/\r/' "$SRC_DIR/apps/desktop/instalar.bat.tpl" > "$DEST/UPDOWN-Webphone-Instalar.bat"
+
 log "Gerando o app Android"
 bash "$SRC_DIR/apps/android/build.sh"
 cp "$(newest "$SRC_DIR"/apps/android/dist/UPDOWN-Webphone-*.apk)" "$DEST/UPDOWN-Webphone.apk"
@@ -39,5 +46,6 @@ chown -R asterisk:asterisk "$DEST" 2>/dev/null || true
 echo
 echo "Downloads publicados no painel:"
 ls -lh "$DEST"
+echo "Instalador pronto (já autenticado no servidor $SERVER_URL): /downloads/UPDOWN-Webphone-Instalar.bat"
 echo "Links: /downloads/UPDOWN-Webphone-Setup.exe  /downloads/UPDOWN-Webphone.apk  /downloads/UPDOWN-Webphone-portatil.zip"
 echo "Chave de assinatura do Android: $SRC_DIR/apps/android/release.keystore (guarde uma cópia em local seguro)"

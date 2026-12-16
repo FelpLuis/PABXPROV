@@ -475,6 +475,24 @@ function wpTab(tab) {
   if (tab === "settings") wpFillSettings();
 }
 
+// App Windows na rede do porteiro abre direto (o servidor só assina o digest); senão quem abre é o servidor.
+async function wpDoorHttp(number) {
+  const path = `/webphone/door/${encodeURIComponent(number)}`, opt = { tenant: false };
+  if (window.PabxNative?.door) {
+    const s = await api("POST", `${path}/sign`, {}, opt);
+    let r = await window.PabxNative.door(s.url, s.body, "");
+    if (r.status === 401 && r.challenge) {
+      const a = await api("POST", `${path}/sign`, { challenge: r.challenge }, opt);
+      r = await window.PabxNative.door(s.url, s.body, a.authorization);
+    }
+    if (r.status >= 200 && r.status < 300) return;
+    if (r.status === 401 || r.status === 403) throw new Error("O porteiro recusou o usuário/senha da abertura");
+    if (r.status) throw new Error(`O porteiro respondeu ${r.status} ao pedido de abertura`);
+    // sem resposta na rede local: tenta pelo servidor
+  }
+  await api("POST", path, undefined, opt);
+}
+
 function wpInit() {
   if (window.PabxNative?.frameless) { wp$("win-min").onclick = () => PabxNative.minimize(); wp$("win-close").onclick = () => PabxNative.close(); }
   if (WP_ONLY) wp$("wp").classList.remove("hidden");
@@ -573,10 +591,9 @@ function wpInit() {
   };
   wp$("wp-door").onclick = () => {
     const { code, http } = wp$("wp-door").dataset;
-    if (http) { // porteiro com abertura pela API HTTP (ex.: Hikvision): o servidor abre
+    if (http) { // porteiro com abertura pela API HTTP (ex.: Hikvision)
       wp$("wp-door").disabled = true;
-      return api("POST", `/webphone/door/${encodeURIComponent(http)}`, undefined, { tenant: false })
-        .then(() => toast("Porta aberta")).catch((e) => toast(e.message, true))
+      return wpDoorHttp(http).then(() => toast("Porta aberta")).catch((e) => toast(e.message, true))
         .finally(() => { wp$("wp-door").disabled = false; });
     }
     if (!code) return toast("Cadastre o código de abertura no interfone (Configuração › Interfones)", true);

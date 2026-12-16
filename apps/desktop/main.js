@@ -95,6 +95,28 @@ ipcMain.handle("autostart", (_e, on) => {
   return app.getLoginItemSettings({ args: ["--hidden"] }).openAtLogin;
 });
 
+// Abrir porta de porteiro só alcançável na rede local (ex.: Hikvision 192.168.x): o app faz o PUT,
+// o servidor assina o digest (a senha do porteiro nunca chega ao PC). Só aceita IP privado.
+function privateHost(h) {
+  const m = /^(\d+)\.(\d+)\.\d+\.\d+$/.exec(h || "");
+  return !!m && (m[1] === "10" || (m[1] === "172" && m[2] >= 16 && m[2] <= 31) || (m[1] === "192" && m[2] === "168"));
+}
+ipcMain.handle("door", (_e, url, body, auth) => new Promise((resolve) => {
+  let u;
+  try { u = new URL(String(url)); } catch { return resolve({ error: "URL inválida" }); }
+  if (!/^https?:$/.test(u.protocol) || !privateHost(u.hostname)) return resolve({ error: "Só porteiros na rede local" });
+  const headers = { "Content-Type": "application/xml" };
+  if (auth) headers.Authorization = String(auth);
+  // porteiros usam certificado próprio no HTTPS
+  const req = require(u.protocol === "https:" ? "https" : "http").request(u, { method: "PUT", headers, timeout: 4000, rejectUnauthorized: false }, (res) => {
+    res.resume();
+    resolve({ status: res.statusCode, challenge: res.headers["www-authenticate"] || "" });
+  });
+  req.on("timeout", () => req.destroy(new Error("timeout")));
+  req.on("error", (err) => resolve({ error: err.message }));
+  req.end(String(body || ""));
+}));
+
 function createTray() {
   tray = new Tray(nativeImage.createFromPath(ICON).resize({ width: 16, height: 16 }));
   tray.setToolTip(`UPDOWN Webphone ${app.getVersion()}`); // versão visível: confere se a atualização entrou

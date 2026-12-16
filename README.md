@@ -36,6 +36,8 @@ direto do **IXC Provedor**.
   ligar para o porteiro. Porteiros que abrem só por requisição HTTP (ex.: Hikvision ISAPI) usam
   Interfones › **Abertura HTTP** (URL, usuário e senha digest): o botão "Abrir porta" faz o **servidor** enviar o
   comando, então a URL precisa ser alcançável pelo servidor (redirecionamento de porta liberado só para o IP do PABX, ou VPN).
+  Sem isso, o **app do Windows** num PC da mesma rede do porteiro abre direto pelo IP privado (ex.: `192.168.0.140`):
+  o app faz a requisição e o servidor só calcula a resposta digest, então a senha nunca vai para o PC.
 - **Webphone no navegador** (botão flutuante em todas as telas): liga para ramais, números externos pelos troncos e
   interfones; recebe chamadas junto com o telefone de mesa (inclusive das filas); teclado DTMF, mudo, espera, vídeo do
   porteiro e botão **Abrir porta**. Usa o ramal vinculado ao usuário (Usuários › Editar › Ramal) e conecta pela mesma

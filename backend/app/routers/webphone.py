@@ -1,9 +1,13 @@
 """Webphone no navegador: configuração SIP do usuário e túnel WebSocket até o Asterisk."""
 import asyncio
+import ipaddress
 import logging
 import re
+import socket
+from urllib.parse import urlsplit
 from typing import Literal
 
+import httpx
 import websockets
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, WebSocket, WebSocketDisconnect
 from pydantic import BaseModel, Field
@@ -14,8 +18,9 @@ from ..asterisk.ami import get_ami
 from ..asterisk.service import CALL_DIGITS, apply_config_sync
 from ..config import get_settings
 from ..db import SessionLocal, get_db
-from ..models import CallRecord, Extension, Intercom, SipGateway, Tenant, User
+from ..models import CallRecord, Extension, Intercom, IntercomHttp, SipGateway, Tenant, User
 from .calls import agent_channel_prefixes
+from .common import audit
 from ..security import generate_secret, get_current_user, ip_allowed, user_from_token
 
 log = logging.getLogger("pabx.webphone")
@@ -29,11 +34,17 @@ def _user_extension(user: User, db: Session) -> tuple[Extension, Tenant]:
     return ext, db.get(Tenant, ext.tenant_id)
 
 
+def _intercoms(tenant_id: int, db: Session) -> list[dict]:
+    """Porteiros da empresa para o webphone: tocam nele e têm o botão Abrir porta (HTTP ou código DTMF)."""
+    ics = db.scalars(select(Intercom).where(Intercom.tenant_id == tenant_id, Intercom.active.is_(True))).all()
+    http = {c.intercom_id: c.number for c in db.scalars(select(IntercomHttp).where(IntercomHttp.intercom_id.in_([i.id for i in ics])))}
+    return [{"number": i.number, "name": i.name, "door_code": i.door_code or "", "http": http.get(i.id) == i.number} for i in ics]
+
+
 @router.get("/config")
 def webphone_config(user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     """Credenciais do ramal web do usuário (o gêmeo WebRTC do ramal vinculado em Usuários)."""
     ext, tenant = _user_extension(user, db)
-    intercoms = db.scalars(select(Intercom).where(Intercom.tenant_id == tenant.id, Intercom.active.is_(True))).all()
     return {
         "username": f"{tenant.slug}_{ext.number}w",
         "password": ext.secret,
@@ -41,7 +52,7 @@ def webphone_config(user: User = Depends(get_current_user), db: Session = Depend
         "display_name": ext.name,
         "domain": get_settings().sip_public_host or "pabx",
         "ws_path": "/api/webphone/ws",
-        "intercoms": [{"number": i.number, "name": i.name, "door_code": i.door_code or ""} for i in intercoms],
+        "intercoms": _intercoms(tenant.id, db),
     }
 
 
@@ -76,9 +87,48 @@ def _gateway_out(gw: SipGateway, db: Session) -> dict:
         "sip_username": gw.endpoint + "w", "sip_password": gw.secret,
         "domain": get_settings().sip_public_host or "pabx", "ws_path": "/api/webphone/ws",
         # porteiros da empresa: tocam neste webphone (pelo ramal UPDOWN do usuário) e têm o botão Abrir porta
-        "intercoms": [{"number": i.number, "name": i.name, "door_code": i.door_code or ""} for i in
-                      db.scalars(select(Intercom).where(Intercom.tenant_id == gw.tenant_id, Intercom.active.is_(True)))],
+        "intercoms": _intercoms(gw.tenant_id, db),
     }
+
+
+# Hikvision ISAPI: o mesmo PUT da página do porteiro (Controle de acesso > abrir porta)
+HIK_OPEN = '<RemoteControlDoor version="2.0" xmlns="http://www.isapi.org/ver20/XMLSchema"><cmd>open</cmd></RemoteControlDoor>'
+
+
+def _blocked_host(host: str) -> bool:
+    """Nunca chama o próprio servidor nem endereços de metadados da nuvem (o endereço vem do painel)."""
+    try:
+        ips = {ipaddress.ip_address(a[4][0]) for a in socket.getaddrinfo(host, None)}
+    except (OSError, ValueError):
+        return False  # não resolve: a requisição falha sozinha com a mensagem de conexão
+    return any(ip.is_loopback or ip.is_link_local or ip.is_unspecified or ip.is_multicast for ip in ips)
+
+
+@router.post("/door/{number}")
+async def open_door(number: str, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    """Botão Abrir porta: o servidor chama a API HTTP do porteiro (autenticação digest)."""
+    ic = db.scalar(select(Intercom).where(Intercom.tenant_id == user.tenant_id, Intercom.number == number, Intercom.active.is_(True)))
+    cfg = db.get(IntercomHttp, ic.id) if ic else None
+    if not cfg or cfg.number != ic.number:
+        raise HTTPException(404, "Abertura por HTTP não configurada para este interfone")
+    host = urlsplit(cfg.url).hostname or ""
+    if await asyncio.to_thread(_blocked_host, host):
+        raise HTTPException(422, "Endereço do porteiro não permitido")
+    try:
+        # porteiros usam certificado próprio no HTTPS; a senha vai em digest (nunca em texto puro)
+        async with httpx.AsyncClient(timeout=6, verify=False, follow_redirects=False) as client:
+            r = await client.put(cfg.url, content=HIK_OPEN, headers={"Content-Type": "application/xml"},
+                                 auth=httpx.DigestAuth(cfg.username, cfg.password))
+    except httpx.HTTPError as exc:
+        log.warning("Porteiro %s inacessível em %s: %s", ic.number, host, exc)
+        raise HTTPException(502, "O servidor não alcançou o porteiro (confira o redirecionamento de porta/VPN)") from None
+    if r.status_code in (401, 403):
+        raise HTTPException(502, "O porteiro recusou o usuário/senha da abertura")
+    if r.status_code >= 300:
+        raise HTTPException(502, f"O porteiro respondeu {r.status_code} ao pedido de abertura")
+    audit(db, user, ic.tenant_id, "porta.abrir", f"{ic.number} {ic.name}")
+    db.commit()
+    return {"ok": True}
 
 
 def _my_gateway(user: User, db: Session) -> SipGateway | None:

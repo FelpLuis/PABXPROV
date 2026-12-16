@@ -624,10 +624,27 @@ pages.intercoms = async (el) => {
     ],
     defaults: { auth_mode: "register", dtmf_mode: "info", video: true },
     beforeSave: (d) => { if (!d.secret) delete d.secret; return d; },
-    extraActions: (r) => `<button class="btn small" data-icsip="${r.id}">${ic("key", "sm")}Configurar porteiro</button>`,
+    extraActions: (r) => `<button class="btn small" data-icsip="${r.id}">${ic("key", "sm")}Configurar porteiro</button><button class="btn small" data-ichttp="${r.id}" title="Abrir a porta pela API HTTP do porteiro (ex.: Hikvision)">${ic("door", "sm")}Abertura HTTP</button>`,
     empty: ["Nenhum interfone", "Cadastre os porteiros IP das portarias para chamarem os ramais."],
   });
   const { rows } = await page(el);
+  // Abertura pela API HTTP do porteiro (Hikvision ISAPI): o servidor faz o pedido, então o endereço tem que ser
+  // alcançável pela nuvem (redirecionamento de porta só para o IP do servidor, ou VPN)
+  el.querySelectorAll("[data-ichttp]").forEach((b) => (b.onclick = () => guard(async () => {
+    const r = rows.find((x) => x.id === Number(b.dataset.ichttp));
+    const cur = await api("GET", `/intercoms/${r.id}/http`);
+    formModal(`Abertura HTTP · ${r.number} ${r.name}`, [
+      { name: "url", label: "Endereço de abertura (vazio = desativar)", placeholder: "http://IP-externo:porta/ISAPI/AccessControl/RemoteControl/door/1",
+        help: "Hikvision: /ISAPI/AccessControl/RemoteControl/door/1 (porta 1). O servidor do PABX precisa alcançar este endereço." },
+      { name: "username", label: "Usuário do porteiro", placeholder: "admin" },
+      { name: "password", label: "Senha do porteiro", type: "password", help: cur ? "Vazio = manter a atual" : "" },
+    ], cur || {}, async (d) => {
+      const url = (d.url || "").trim();
+      if (!url) { if (cur) await api("DELETE", `/intercoms/${r.id}/http`); toast("Abertura HTTP desativada"); return; }
+      await api("PUT", `/intercoms/${r.id}/http`, { url, username: (d.username || "").trim(), password: d.password || "" });
+      toast("Abertura HTTP salva: o botão Abrir porta do webphone passa a usar a API do porteiro");
+    });
+  })));
   el.querySelectorAll("[data-icsip]").forEach((b) => (b.onclick = () => guard(async () => {
     const r = { ...rows.find((x) => x.id === Number(b.dataset.icsip)) };
     const s = await api("GET", "/system/status", undefined, { tenant: false });

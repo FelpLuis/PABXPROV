@@ -157,6 +157,7 @@ function wpAttach(session, incoming, request) {
   wp$("wp-peer").innerHTML = `<b>${esc(who || number)}</b>${who ? `<span>${esc(number)}</span>` : ""}`;
   wp$("wp-door").classList.toggle("hidden", !icm);
   wp$("wp-door").dataset.code = icm?.door_code || "";
+  wp$("wp-door").dataset.http = icm?.http ? icm.number : "";
   wpState(incoming ? (icm ? "Interfone chamando…" : "Chamada recebida…") : "Chamando…");
   wp$("wp-answer").classList.toggle("hidden", !incoming);
   if (incoming) wpRing(true);
@@ -571,7 +572,13 @@ function wpInit() {
     if (b) b.dataset.consult === "complete" ? wpConsultComplete() : wpConsultEnd();
   };
   wp$("wp-door").onclick = () => {
-    const code = wp$("wp-door").dataset.code;
+    const { code, http } = wp$("wp-door").dataset;
+    if (http) { // porteiro com abertura pela API HTTP (ex.: Hikvision): o servidor abre
+      wp$("wp-door").disabled = true;
+      return api("POST", `/webphone/door/${encodeURIComponent(http)}`, undefined, { tenant: false })
+        .then(() => toast("Porta aberta")).catch((e) => toast(e.message, true))
+        .finally(() => { wp$("wp-door").disabled = false; });
+    }
     if (!code) return toast("Cadastre o código de abertura no interfone (Configuração › Interfones)", true);
     WP.session.sendDTMF(code, { transportType: WP.cfg.dtmf, duration: 160, interToneGap: 120 });
     toast("Código de abertura enviado");

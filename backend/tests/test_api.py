@@ -259,7 +259,7 @@ def test_webphone(client, admin, tenant):
     cfg = client.get("/api/webphone/config", headers=admin).json()
     senha = client.get(f"/api/extensions/{ext['id']}/provisioning", headers=admin).json()["senha"]
     assert cfg["username"] == "acme_1001w" and cfg["password"] == senha
-    assert cfg["intercoms"] == [{"number": "9000", "name": "Portão", "door_code": "*1"}]
+    assert cfg["intercoms"] == [{"number": "9000", "name": "Portão", "door_code": "*1", "http": False}]
 
     pjsip = (TMP / "conf" / "pjsip_pabx.conf").read_text()
     dp = (TMP / "conf" / "extensions_pabx.conf").read_text()
@@ -492,3 +492,59 @@ def test_desktop_login_persists_until_revoked(client, admin, tenant):
     assert client.post(f"/api/users/{uid}/revoke", headers=admin).json() == {"revoked": 1}
     assert client.get("/api/auth/me", headers=h).status_code == 401
     assert client.get(f"/api/calls/1/recording?token={tok}").status_code == 401
+
+
+def test_intercom_http_door_open(client, admin, monkeypatch):
+    """Abrir porta pela API HTTP do porteiro (Hikvision ISAPI, autenticação digest), feito pelo servidor."""
+    import hashlib
+    import threading
+    from http.server import BaseHTTPRequestHandler, HTTPServer
+
+    from app.routers import webphone as wpr
+
+    got = []
+
+    class Hik(BaseHTTPRequestHandler):
+        def do_PUT(self):  # noqa: N802
+            body = self.rfile.read(int(self.headers.get("Content-Length", 0)))
+            auth = self.headers.get("Authorization", "")
+            if not auth.startswith("Digest"):
+                self.send_response(401)
+                self.send_header("WWW-Authenticate", 'Digest realm="DS", nonce="abc", qop="auth"')
+                self.end_headers()
+                return
+            f = dict(p.strip().split("=", 1) for p in auth[7:].split(","))
+            f = {k: v.strip('"') for k, v in f.items()}
+            md5 = lambda s: hashlib.md5(s.encode()).hexdigest()  # noqa: E731
+            ha1, ha2 = md5(f"admin:DS:s3nh@"), md5(f"PUT:{self.path}")
+            ok = f["response"] == md5(f"{ha1}:abc:{f['nc']}:{f['cnonce']}:auth:{ha2}")
+            got.append((ok, self.path, body))
+            self.send_response(200 if ok else 401)
+            self.end_headers()
+
+        def log_message(self, *a):
+            pass
+
+    srv = HTTPServer(("127.0.0.1", 0), Hik)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    url = f"http://127.0.0.1:{srv.server_port}/ISAPI/AccessControl/RemoteControl/door/1"
+
+    ic = client.post("/api/intercoms", json={"number": "9004", "name": "Garagem"}, headers=admin).json()
+    assert client.put(f"/api/intercoms/{ic['id']}/http", json={"url": url, "username": "admin"}, headers=admin).status_code == 422
+    r = client.put(f"/api/intercoms/{ic['id']}/http", json={"url": url, "username": "admin", "password": "s3nh@"}, headers=admin)
+    assert r.status_code == 200 and "password" not in r.json()
+    assert client.get(f"/api/intercoms/{ic['id']}/http", headers=admin).json() == {"url": url, "username": "admin"}
+
+    assert client.post("/api/webphone/door/9004", headers=admin).status_code == 422  # loopback bloqueado
+    monkeypatch.setattr(wpr, "_blocked_host", lambda host: False)
+    assert client.post("/api/webphone/door/9004", headers=admin).json() == {"ok": True}
+    assert got[-1][0] and got[-1][1] == "/ISAPI/AccessControl/RemoteControl/door/1" and b"<cmd>open</cmd>" in got[-1][2]
+
+    # senha errada: mensagem clara
+    client.put(f"/api/intercoms/{ic['id']}/http", json={"url": url, "username": "admin", "password": "errada"}, headers=admin)
+    r = client.post("/api/webphone/door/9004", headers=admin)
+    assert r.status_code == 502 and "recusou" in r.json()["detail"]
+    srv.shutdown()
+
+    assert client.delete(f"/api/intercoms/{ic['id']}/http", headers=admin).status_code == 204
+    assert client.post("/api/webphone/door/9004", headers=admin).status_code == 404

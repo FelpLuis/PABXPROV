@@ -33,7 +33,9 @@ direto do **IXC Provedor**.
 - **Interfones / portarias (Intelbras e outros porteiros IP SIP):** cada porteiro vira um tronco SIP virtual
   (registro com usuário/senha ou por IP fixo), chama **qualquer número interno** da empresa (ramal, fila, URA), aceita
   vídeo H.264 e repassa o DTMF de abertura da porta. Nunca disca para fora pelas operadoras. Os ramais também podem
-  ligar para o porteiro.
+  ligar para o porteiro. Porteiros que abrem só por requisição HTTP (ex.: Hikvision ISAPI) usam
+  Interfones › **Abertura HTTP** (URL, usuário e senha digest): o botão "Abrir porta" faz o **servidor** enviar o
+  comando, então a URL precisa ser alcançável pelo servidor (redirecionamento de porta liberado só para o IP do PABX, ou VPN).
 - **Webphone no navegador** (botão flutuante em todas as telas): liga para ramais, números externos pelos troncos e
   interfones; recebe chamadas junto com o telefone de mesa (inclusive das filas); teclado DTMF, mudo, espera, vídeo do
   porteiro e botão **Abrir porta**. Usa o ramal vinculado ao usuário (Usuários › Editar › Ramal) e conecta pela mesma

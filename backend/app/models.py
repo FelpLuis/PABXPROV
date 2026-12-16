@@ -66,6 +66,19 @@ class User(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
 
+class IntercomHttp(Base):
+    """Abertura da porta pela API HTTP do porteiro (ex.: Hikvision ISAPI), feita pelo servidor.
+    number confere que a linha ainda é do mesmo interfone (ids podem ser reaproveitados no SQLite)."""
+
+    __tablename__ = "intercom_http"
+
+    intercom_id: Mapped[int] = mapped_column(ForeignKey("intercoms.id", ondelete="CASCADE"), primary_key=True)
+    number: Mapped[str] = mapped_column(String(10))
+    url: Mapped[str] = mapped_column(String(300))
+    username: Mapped[str] = mapped_column(String(80))
+    password: Mapped[str] = mapped_column(String(120))
+
+
 class AppSession(Base):
     """Login do app do Windows: não expira; só sai quando o administrador revoga (apaga a linha)."""
 

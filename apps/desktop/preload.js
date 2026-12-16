@@ -7,6 +7,7 @@ contextBridge.exposeInMainWorld("PabxNative", {
   minimize: () => ipcRenderer.send("win", "min"),
   close: () => ipcRenderer.send("win", "close"),
   resize: (mode) => ipcRenderer.send("win", mode), // "video" | "compact"
+  door: (url, body, auth) => ipcRenderer.invoke("door", url, body, auth), // PUT na rede local; devolve {status, challenge} ou {error}
   autostart: (on) => ipcRenderer.invoke("autostart", on), // sem argumento só consulta; devolve true/false
 });
 contextBridge.exposeInMainWorld("PabxSetup", {

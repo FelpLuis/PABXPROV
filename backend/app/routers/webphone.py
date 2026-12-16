@@ -1,9 +1,12 @@
 """Webphone no navegador: configuração SIP do usuário e túnel WebSocket até o Asterisk."""
 import asyncio
+import hashlib
 import ipaddress
 import logging
 import re
+import secrets
 import socket
+from urllib.request import parse_http_list, parse_keqv_list
 from urllib.parse import urlsplit
 from typing import Literal
 
@@ -104,13 +107,58 @@ def _blocked_host(host: str) -> bool:
     return any(ip.is_loopback or ip.is_link_local or ip.is_unspecified or ip.is_multicast for ip in ips)
 
 
-@router.post("/door/{number}")
-async def open_door(number: str, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
-    """Botão Abrir porta: o servidor chama a API HTTP do porteiro (autenticação digest)."""
+def _door_cfg(number: str, user: User, db: Session) -> tuple[Intercom, IntercomHttp]:
     ic = db.scalar(select(Intercom).where(Intercom.tenant_id == user.tenant_id, Intercom.number == number, Intercom.active.is_(True)))
     cfg = db.get(IntercomHttp, ic.id) if ic else None
     if not cfg or cfg.number != ic.number:
         raise HTTPException(404, "Abertura por HTTP não configurada para este interfone")
+    return ic, cfg
+
+
+def _digest(cfg: IntercomHttp, challenge: str) -> str:
+    """Resposta digest (RFC 7616) para PUT na URL do porteiro: a senha nunca sai do servidor."""
+    if not challenge.lower().startswith("digest "):
+        raise HTTPException(422, "O porteiro pediu uma autenticação diferente de digest")
+    f = parse_keqv_list(parse_http_list(challenge[7:]))
+    algo = f.get("algorithm", "MD5").upper()
+    hfn = {"MD5": hashlib.md5, "SHA-256": hashlib.sha256}.get(algo)
+    if not hfn or "nonce" not in f:
+        raise HTTPException(422, "Desafio digest do porteiro não suportado")
+    h = lambda v: hfn(v.encode()).hexdigest()  # noqa: E731
+    u = urlsplit(cfg.url)
+    uri = (u.path or "/") + (f"?{u.query}" if u.query else "")
+    ha1, ha2, nonce = h(f"{cfg.username}:{f.get('realm', '')}:{cfg.password}"), h(f"PUT:{uri}"), f["nonce"]
+    parts = [f'username="{cfg.username}"', f'realm="{f.get("realm", "")}"', f'nonce="{nonce}"', f'uri="{uri}"', f"algorithm={algo}"]
+    if "auth" in [q.strip() for q in f.get("qop", "").split(",")]:
+        cnonce = secrets.token_hex(8)
+        parts += ["qop=auth", "nc=00000001", f'cnonce="{cnonce}"', f'response="{h(f"{ha1}:{nonce}:00000001:{cnonce}:auth:{ha2}")}"']
+    else:
+        parts.append(f'response="{h(f"{ha1}:{nonce}:{ha2}")}"')
+    if "opaque" in f:
+        parts.append(f'opaque="{f["opaque"]}"')
+    return "Digest " + ", ".join(parts)
+
+
+class DoorSignIn(BaseModel):
+    challenge: str | None = Field(default=None, max_length=1000)
+
+
+@router.post("/door/{number}/sign")
+def sign_door(number: str, body: DoorSignIn, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    """App Windows na rede do porteiro abre a porta direto: recebe a URL e, com o desafio do porteiro, a autorização."""
+    ic, cfg = _door_cfg(number, user, db)
+    out = {"url": cfg.url, "body": HIK_OPEN}
+    if body.challenge:
+        out["authorization"] = _digest(cfg, body.challenge)
+        audit(db, user, ic.tenant_id, "porta.abrir", f"{ic.number} {ic.name} (pelo app)")
+        db.commit()
+    return out
+
+
+@router.post("/door/{number}")
+async def open_door(number: str, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    """Botão Abrir porta: o servidor chama a API HTTP do porteiro (autenticação digest)."""
+    ic, cfg = _door_cfg(number, user, db)
     host = urlsplit(cfg.url).hostname or ""
     if await asyncio.to_thread(_blocked_host, host):
         raise HTTPException(422, "Endereço do porteiro não permitido")

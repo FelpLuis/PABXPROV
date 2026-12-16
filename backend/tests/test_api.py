@@ -540,6 +540,16 @@ def test_intercom_http_door_open(client, admin, monkeypatch):
     assert client.post("/api/webphone/door/9004", headers=admin).json() == {"ok": True}
     assert got[-1][0] and got[-1][1] == "/ISAPI/AccessControl/RemoteControl/door/1" and b"<cmd>open</cmd>" in got[-1][2]
 
+    # app Windows na rede local: o servidor só assina o digest, sem devolver a senha
+    s = client.post("/api/webphone/door/9004/sign", json={}, headers=admin).json()
+    assert s == {"url": url, "body": wpr.HIK_OPEN}
+    import httpx
+    first = httpx.put(url, content=s["body"])
+    a = client.post("/api/webphone/door/9004/sign", json={"challenge": first.headers["www-authenticate"]}, headers=admin).json()
+    assert "s3nh@" not in str(a)
+    assert httpx.put(url, content=s["body"], headers={"Authorization": a["authorization"]}).status_code == 200 and got[-1][0]
+    assert client.post("/api/webphone/door/9004/sign", json={"challenge": "Basic realm=x"}, headers=admin).status_code == 422
+
     # senha errada: mensagem clara
     client.put(f"/api/intercoms/{ic['id']}/http", json={"url": url, "username": "admin", "password": "errada"}, headers=admin)
     r = client.post("/api/webphone/door/9004", headers=admin)

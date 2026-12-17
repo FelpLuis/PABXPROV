@@ -488,9 +488,15 @@ async function wpDoorHttp(number) {
     if (r.status >= 200 && r.status < 300) return;
     if (r.status === 401 || r.status === 403) throw new Error("O porteiro recusou o usuário/senha da abertura");
     if (r.status) throw new Error(`O porteiro respondeu ${r.status} ao pedido de abertura`);
-    // sem resposta na rede local: tenta pelo servidor
+    // sem resposta na rede local: tenta pelo servidor (porteiro com redirecionamento de porta/VPN)
+    return api("POST", path, undefined, opt).catch(() => {
+      throw new Error(`Este computador não alcançou o porteiro (${new URL(s.url).host}): ${r.error}`);
+    });
   }
-  await api("POST", path, undefined, opt);
+  await api("POST", path, undefined, opt).catch((e) => {
+    // navegador/Android ou app antigo não abrem pela rede local
+    throw new Error(`${e.message}. Use o app do Windows 1.6.3 ou superior num PC da rede do porteiro.`);
+  });
 }
 
 function wpInit() {

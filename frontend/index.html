@@ -17,7 +17,9 @@
         if (window.PabxNative && PabxNative.frameless) document.documentElement.classList.add("wp-frameless");
         document.querySelector('meta[name=viewport]').content = "width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover";
       }
-      var t = localStorage.getItem("pabx_theme") || "dark";
+      // app (/webphone): sem escolha salva, segue o tema do Windows/celular; o painel continua escuro por padrão
+      var t = localStorage.getItem("pabx_theme") || (document.documentElement.classList.contains("wp-app") &&
+        window.matchMedia && matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark");
       document.documentElement.setAttribute("data-theme", t);
       try {
         var b = JSON.parse(localStorage.getItem("pabx_branding") || "null");
@@ -92,6 +94,7 @@
         <div class="wp-head">
           <span id="wp-dot" class="wp-dot" aria-hidden="true"></span>
           <div class="wp-head-text"><b id="wp-me">Webphone</b><span id="wp-status">Desconectado</span></div>
+          <button type="button" class="wp-dnd" id="wp-dnd" role="switch" aria-checked="true" aria-label="Disponível" title="Disponível: clique para Não perturbe"><span></span></button>
           <button class="wp-ibtn" id="wp-popout" aria-label="Abrir em janela própria" title="Abrir em janela própria / instalar como app"><svg class="icon sm"><use href="#i-out"/></svg></button>
           <button class="wp-ibtn" id="wp-close" aria-label="Fechar webphone" title="Fechar"><svg class="icon sm"><use href="#i-x"/></svg></button>
         </div>
@@ -124,6 +127,7 @@
         <form id="wp-settings" class="wp-settings hidden" autocomplete="off">
           <div id="wp-gw-status" class="help"></div>
           <div class="wp-2"><label>Microfone<select name="mic"></select></label><label>Alto-falante<select name="speaker"></select></label></div>
+          <label>Tema<select name="theme"><option value="light">Claro</option><option value="dark">Escuro</option></select></label>
           <label class="check"><input type="checkbox" name="dnd"> Não perturbe (recusa ligações externas; porteiro e ramais continuam tocando)</label>
           <label class="check"><input type="checkbox" name="autoAnswer"> Atender automaticamente</label>
           <label class="check hidden" id="wp-autostart"><input type="checkbox" name="autostart"> Iniciar junto com o Windows</label>

@@ -33,7 +33,7 @@ function openWebphone() {
 }
 
 // compacto para discar/falar; maior só quando chega a imagem do porteiro
-const SIZES = { compact: [280, 460], video: [420, 760] };
+const SIZES = { compact: [280, 460], video: [420, 760], xfer: [510, 460] }; // xfer: lista de colegas ao lado
 
 function createWindow() {
   const bounds = loadConfig().bounds || {};

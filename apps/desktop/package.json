@@ -1,7 +1,7 @@
 {
   "name": "updown-webphone",
   "productName": "UPDOWN Webphone",
-  "version": "1.6.3",
+  "version": "1.6.4",
   "description": "Webphone UPDOWN para Windows",
   "main": "main.js",
   "author": "UPDOWN INTERNET",

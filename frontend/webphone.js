@@ -205,6 +205,7 @@ function wpAttach(session, incoming, request) {
     setTimeout(() => {
       if (WP.session) return;
       wp$("wp").classList.remove("in-call", "kp", "xfer");
+      wpDir(false);
       wp$("wp-video").classList.add("hidden");
       window.PabxNative?.resize?.("compact");
       wp$("wp-video").srcObject = null;
@@ -475,6 +476,28 @@ function wpTab(tab) {
   if (tab === "settings") wpFillSettings();
 }
 
+// Lista de colegas ao lado da tela de transferir (nome + ramal no PABX externo); só existe no modo transferir.
+function wpDir(on) {
+  const side = !!window.PabxNative?.sideBySide; // app Windows: a janela alarga para a lista caber ao lado
+  if (side && on !== document.documentElement.classList.contains("wp-side")) {
+    document.documentElement.classList.toggle("wp-side", on);
+    PabxNative.resize(on ? "xfer" : wp$("wp-video").classList.contains("hidden") ? "compact" : "video");
+  }
+  if (!on) return;
+  wp$("wp-dir-q").value = "";
+  wp$("wp-dir-list").innerHTML = `<p class="wp-dir-empty">Carregando…</p>`;
+  api("GET", "/webphone/directory", undefined, { tenant: false })
+    .then((r) => { WP.dir = r; wpDirRender(); })
+    .catch(() => { wp$("wp-dir-list").innerHTML = `<p class="wp-dir-empty">Não foi possível carregar a lista</p>`; });
+}
+function wpDirRender() {
+  const q = wp$("wp-dir-q").value.trim().toLowerCase();
+  const rows = (WP.dir || []).filter((u) => !q || u.name.toLowerCase().includes(q) || u.ext.includes(q));
+  wp$("wp-dir-list").innerHTML = rows.length
+    ? rows.map((u) => `<button type="button" role="listitem" data-ext="${esc(u.ext)}" title="Usar o ramal ${esc(u.ext)}"><span>${esc(u.name)}</span><b>${esc(u.ext)}</b></button>`).join("")
+    : `<p class="wp-dir-empty">${q ? "Ninguém encontrado" : "Nenhum colega com ramal externo cadastrado"}</p>`;
+}
+
 // App Windows na rede do porteiro abre direto (o servidor só assina o digest); senão quem abre é o servidor.
 async function wpDoorHttp(number) {
   const path = `/webphone/door/${encodeURIComponent(number)}`, opt = { tenant: false };
@@ -529,7 +552,7 @@ function wpInit() {
   wp$("wp-close").onclick = () => wp$("wp").classList.add("hidden");
   wp$("wp-call").onclick = () => wpDial();
   wp$("wp-call-big").onclick = () => wpDial();
-  wp$("wp-kp").onclick = () => { wp$("wp").classList.toggle("kp"); wp$("wp").classList.remove("xfer"); };
+  wp$("wp-kp").onclick = () => { wp$("wp").classList.toggle("kp"); wp$("wp").classList.remove("xfer"); wpDir(false); };
   const num = wp$("wp-number");
   wp$("wp-del").onclick = () => { num.value = num.value.slice(0, -1); };
   wp$("wp-del").ondblclick = () => { num.value = ""; };
@@ -571,7 +594,16 @@ function wpInit() {
     wp$("wp").classList.toggle("xfer", on);
     wp$("wp").classList.toggle("kp", on);
     wp$("wp-number").value = "";
+    wpDir(on);
     if (on) wp$("wp-number").focus();
+  };
+  wp$("wp-dir-q").oninput = wpDirRender;
+  wp$("wp-dir-list").onclick = (e) => {
+    const b = e.target.closest("[data-ext]");
+    if (!b) return;
+    wp$("wp-number").value = b.dataset.ext;
+    wp$("wp-dir-list").querySelectorAll(".sel").forEach((x) => x.classList.remove("sel"));
+    b.classList.add("sel");
   };
   wp$("wp-xfer").onclick = (e) => {
     const b = e.target.closest("[data-xfer]");
@@ -589,6 +621,7 @@ function wpInit() {
     }
     if (!attended) toast(`Transferindo para ${target}`);
     wp$("wp").classList.remove("xfer", "kp");
+    wpDir(false);
     wp$("wp-number").value = "";
   };
   wp$("wp-consult").onclick = (e) => {

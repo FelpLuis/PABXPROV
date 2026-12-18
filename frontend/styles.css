@@ -527,13 +527,18 @@ input, select, textarea { background: color-mix(in oklab, var(--surface) 70%, tr
 .wp-dir-list button span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .wp-dir-list button b { flex-shrink: 0; font-variant-numeric: tabular-nums; color: var(--accent); }
 .wp-dir-list button:is(:hover, :focus-visible, .sel) { background: var(--brand-soft); }
+.wp-dir-group + .wp-dir-group { margin-top: 6px; }
+.wp-dir-group h4 { position: sticky; top: -4px; z-index: 1; display: flex; align-items: center; gap: 6px; margin: 0; padding: 7px 9px 4px;
+  font: 600 11px var(--font); letter-spacing: .04em; text-transform: uppercase; color: var(--muted); background: color-mix(in oklab, var(--surface) 96%, transparent); }
+.wp-dir-group.mine h4 { color: var(--accent); }
+.wp-dir-group h4 small { font-size: 10px; font-weight: 500; text-transform: none; letter-spacing: 0; padding: 1px 6px; border-radius: 99px; background: var(--brand-soft); }
 .wp-dir-empty { margin: 10px; font-size: 12px; color: var(--muted); text-align: center; }
 @media (max-width: 720px) {
   .wp-dir { top: auto; bottom: 8px; left: 8px; right: 8px; width: auto; max-height: 38vh; }
 }
 /* app: Windows alarga a janela e a lista fica ao lado; Android/celular: lista na parte de baixo */
 html.wp-app .wp-dir { top: auto; bottom: 0; left: 0; right: 0; width: auto; max-height: 40dvh; border-radius: 16px 16px 0 0; }
-html.wp-app:not(.wp-side) .wp.xfer:has(~ .wp-dir .wp-dir-list button:nth-child(3)) .wp-keys { display: none; } /* lista longa no celular ocupa o lugar do teclado */
+html.wp-app:not(.wp-side) .wp.xfer:has(~ .wp-dir .wp-dir-list button:nth-of-type(3), ~ .wp-dir .wp-dir-group:nth-child(2)) .wp-keys { display: none; } /* lista longa no celular ocupa o lugar do teclado */
 html.wp-app.wp-side body.wp-only .wp.xfer { right: 230px; }
 html.wp-app.wp-side .wp-dir-head { -webkit-app-region: drag; app-region: drag; }
 html.wp-app.wp-side .wp-dir-head b { padding-right: 70px; line-height: 22px; } /* arrasta a janela; botões da janela ficam por cima */

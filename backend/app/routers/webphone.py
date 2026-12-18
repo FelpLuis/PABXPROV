@@ -183,6 +183,15 @@ def _my_gateway(user: User, db: Session) -> SipGateway | None:
     return db.scalar(select(SipGateway).where(SipGateway.user_id == user.id))
 
 
+@router.get("/directory")
+def directory(user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    """Lista ao transferir: colegas da empresa com o ramal deles no PABX externo (sem senhas)."""
+    rows = db.execute(select(User.name, SipGateway.username).join(SipGateway, SipGateway.user_id == User.id)
+                      .where(User.tenant_id == user.tenant_id, User.active.is_(True), User.id != user.id)
+                      .order_by(User.name)).all()
+    return [{"name": n, "ext": e} for n, e in rows]
+
+
 @router.get("/gateway")
 def get_gateway(user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     """Conta de outro PABX sem WebSocket usada pelo webphone deste usuário (ou null)."""

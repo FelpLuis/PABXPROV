@@ -202,6 +202,7 @@ que abrir. A tela do webphone (botões, layout) vem do servidor e já muda com `
 | Em segundo plano | fecha para a bandeja; opção "Iniciar com o Windows" | serviço em primeiro plano + pedido para ignorar economia de bateria |
 | Chamada recebida | notificação do Windows e janela em destaque | notificação em tela cheia |
 | Instalação pronta | `/downloads/UPDOWN-Webphone-Instalar.bat` (gerado pelo `build-apps.sh`): baixa e instala o app já apontado para este servidor, com o certificado fixado; o usuário só faz o login | — |
+| Transferir | ao clicar em Transferir aparece, ao lado (janela alarga; no celular, embaixo), a lista dos colegas com o **ramal no PABX externo**, com busca; clicar preenche o destino | lista embaixo da tela |
 | Atualização | **automática**: confere `/downloads/versions.json` ao abrir e a cada 4 h; baixa (com o certificado fixado) e instala em silêncio fora de ligação, reabrindo sozinho | manual: instalar o APK novo por cima |
 | Login | **fica logado sem prazo**; só sai quando o administrador clica em **Revogar acesso** (Usuários) — o app volta à tela de login em até 1 min | como no navegador (expira em 12 h) |
 

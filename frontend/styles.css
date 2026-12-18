@@ -513,6 +513,32 @@ input, select, textarea { background: color-mix(in oklab, var(--surface) 70%, tr
 .wp-consult { display: none; order: -1; flex-wrap: wrap; gap: 6px; justify-content: center; width: 100%; }
 .wp-consult > span { width: 100%; text-align: center; font-size: 12px; color: var(--muted); }
 .wp.consult .wp-consult { display: flex; }
+/* lista de colegas ao transferir: ao lado do webphone; em tela estreita, por baixo */
+.wp-dir { display: none; position: fixed; z-index: 96; top: calc(var(--topbar-h) + 8px); right: calc(22px + 300px + 10px); width: 230px;
+  max-height: min(460px, calc(100vh - var(--topbar-h) - 24px)); flex-direction: column; border-radius: 18px; overflow: hidden;
+  border: 1px solid var(--glass-border); background: color-mix(in oklab, var(--surface) 94%, transparent); box-shadow: var(--shadow, 0 10px 30px rgb(0 0 0 / .25)); backdrop-filter: blur(18px); }
+.wp.xfer:not(.hidden) ~ .wp-dir { display: flex; }
+.wp-dir-head { display: grid; gap: 6px; padding: 10px; border-bottom: 1px solid var(--glass-border); }
+.wp-dir-head b { font-size: 13px; }
+.wp-dir-head input { width: 100%; padding: 7px 9px; border-radius: 9px; border: 1px solid var(--glass-border); background: var(--surface-2); color: var(--text); font: 13px var(--font); }
+.wp-dir-list { overflow: auto; padding: 4px; }
+.wp-dir-list button { display: flex; width: 100%; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 9px; border: 0; border-radius: 9px;
+  background: none; color: var(--text); font: 13px var(--font); text-align: left; cursor: pointer; }
+.wp-dir-list button span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.wp-dir-list button b { flex-shrink: 0; font-variant-numeric: tabular-nums; color: var(--accent); }
+.wp-dir-list button:is(:hover, :focus-visible, .sel) { background: var(--brand-soft); }
+.wp-dir-empty { margin: 10px; font-size: 12px; color: var(--muted); text-align: center; }
+@media (max-width: 720px) {
+  .wp-dir { top: auto; bottom: 8px; left: 8px; right: 8px; width: auto; max-height: 38vh; }
+}
+/* app: Windows alarga a janela e a lista fica ao lado; Android/celular: lista na parte de baixo */
+html.wp-app .wp-dir { top: auto; bottom: 0; left: 0; right: 0; width: auto; max-height: 40dvh; border-radius: 16px 16px 0 0; }
+html.wp-app:not(.wp-side) .wp.xfer:has(~ .wp-dir .wp-dir-list button:nth-child(3)) .wp-keys { display: none; } /* lista longa no celular ocupa o lugar do teclado */
+html.wp-app.wp-side body.wp-only .wp.xfer { right: 230px; }
+html.wp-app.wp-side .wp-dir-head { -webkit-app-region: drag; app-region: drag; }
+html.wp-app.wp-side .wp-dir-head b { padding-right: 70px; line-height: 22px; } /* arrasta a janela; botões da janela ficam por cima */
+html.wp-app.wp-side .wp-dir-head input { -webkit-app-region: no-drag; app-region: no-drag; }
+html.wp-app.wp-side .wp-dir { top: 0; bottom: 0; left: auto; right: 0; width: 230px; max-height: none; border-radius: 0; border-width: 0 0 0 1px; }
 html.wp-app .wp.kp.xfer .wp-round > #wp-transfer { display: grid; background: var(--brand-soft); color: var(--accent); }
 html.wp-app .wp.xfer #wp-kp { display: none; }
 @media (max-width: 720px) {

@@ -558,3 +558,16 @@ def test_intercom_http_door_open(client, admin, monkeypatch):
 
     assert client.delete(f"/api/intercoms/{ic['id']}/http", headers=admin).status_code == 204
     assert client.post("/api/webphone/door/9004", headers=admin).status_code == 404
+
+
+def test_webphone_transfer_directory(client, admin):
+    """Ao transferir, o webphone lista os colegas com o ramal no PABX externo (sem o próprio usuário e sem senha)."""
+    me = client.get("/api/auth/me", headers=admin).json()
+    ana = client.post("/api/users", json={"name": "Ana", "email": "ana@acme.com", "password": "ana12345", "role": "agent",
+                                          "tenant_id": me["tenant_id"]}, headers=admin).json()
+    client.post("/api/users", json={"name": "Bruno", "email": "bruno@acme.com", "password": "bru12345", "role": "agent",
+                                    "tenant_id": me["tenant_id"]}, headers=admin)  # sem ramal externo: fora da lista
+    gw = {"host": "pabx.erasoft.local", "password": "x1"}
+    client.put(f"/api/users/{me['id']}/gateway", json={**gw, "username": "206"}, headers=admin)
+    client.put(f"/api/users/{ana['id']}/gateway", json={**gw, "username": "207"}, headers=admin)
+    assert client.get("/api/webphone/directory", headers=admin).json() == [{"name": "Ana", "ext": "207"}]

@@ -493,8 +493,8 @@ function wpDir(on) {
 function wpDirRender() { // agrupado por fila (setor): o do próprio usuário vem primeiro
   const q = wp$("wp-dir-q").value.trim().toLowerCase();
   const html = (WP.dir || []).map((g) => {
-    const rows = g.users.filter((u) => !q || u.name.toLowerCase().includes(q) || u.ext.includes(q) || g.queue.toLowerCase().includes(q));
-    return rows.length ? `<div class="wp-dir-group${g.mine ? " mine" : ""}" role="group" aria-label="${esc(g.queue)}"><h4>${esc(g.queue)}${g.mine ? " <small>seu setor</small>" : ""}</h4>${
+    const rows = g.users.filter((u) => !q || u.name.toLowerCase().includes(q) || u.ext.includes(q) || g.queue.toLowerCase().includes(q) || (g.number || "").includes(q));
+    return rows.length ? `<div class="wp-dir-group${g.mine ? " mine" : ""}" role="group" aria-label="${esc(g.queue)}"><h4>${esc(g.queue)}${g.mine ? " <small>seu setor</small>" : ""}${g.number ? `<b title="Número da fila">${esc(g.number)}</b>` : ""}</h4>${
       rows.map((u) => `<button type="button" data-ext="${esc(u.ext)}" title="Usar o ramal ${esc(u.ext)}"><span>${esc(u.name)}</span><b>${esc(u.ext)}</b></button>`).join("")}</div>` : "";
   }).join("");
   wp$("wp-dir-list").innerHTML = html || `<p class="wp-dir-empty">${q ? "Ninguém encontrado" : "Nenhum colega com ramal externo cadastrado"}</p>`;

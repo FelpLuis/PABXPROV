@@ -810,6 +810,8 @@ html.wp-frameless .win-bar button { pointer-events: auto; -webkit-app-region: no
 html.wp-frameless .win-bar button:hover { opacity: 1; background: rgba(255, 255, 255, .12); }
 html.wp-frameless .win-bar #win-close:hover { background: #e5484d; }
 html.wp-frameless .wp-head { padding-right: 92px; }
+/* no webphone a barra do topo já arrasta a janela: a faixa dos botões não pode cobrir (e bloquear) a chave de status */
+html.wp-frameless body.wp-only .win-bar { left: auto; }
 html.wp-frameless body:not(.wp-only) .win-bar button { color: var(--text); }
 
 /* janela compacta do app (300 px): login, botões da chamada e avatar menores */

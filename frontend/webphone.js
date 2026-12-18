@@ -423,7 +423,6 @@ function wpDndSwitch(dnd) {
 function wpSetDnd(dnd) { // não precisa reconectar: a recusa de ligações externas é decidida ao chegar a chamada
   localStorage.setItem(WP_PREFS_KEY, JSON.stringify({ ...wpPrefs(), dnd }));
   wpDndSwitch(dnd);
-  if (wp$("wp-settings").elements.dnd) wp$("wp-settings").elements.dnd.checked = dnd;
   if (WP.ua?.isRegistered()) wpReadyStatus();
   toast(dnd ? "Não perturbe: ligações externas serão recusadas" : "Disponível");
 }
@@ -454,7 +453,6 @@ addEventListener("online", () => WP.ua && !WP.ua.isRegistered() && wpRestart());
 async function wpFillSettings() {
   const f = wp$("wp-settings");
   const prefs = wpPrefs();
-  f.elements.dnd.checked = !!prefs.dnd;
   f.elements.theme.value = document.documentElement.getAttribute("data-theme") === "light" ? "light" : "dark";
   f.elements.autoAnswer.checked = !!prefs.autoAnswer;
   if (window.PabxNative?.autostart) { // só no app do Windows
@@ -480,7 +478,7 @@ async function wpSaveSettings(ev) {
   ev.preventDefault();
   const f = wp$("wp-settings"), v = (k) => f.elements[k].value.trim();
   if (window.PabxNative?.autostart) PabxNative.autostart(f.elements.autostart.checked).catch(() => {});
-  localStorage.setItem(WP_PREFS_KEY, JSON.stringify({ mic: v("mic"), speaker: v("speaker"), dnd: f.elements.dnd.checked, autoAnswer: f.elements.autoAnswer.checked }));
+  localStorage.setItem(WP_PREFS_KEY, JSON.stringify({ mic: v("mic"), speaker: v("speaker"), dnd: !!wpPrefs().dnd, autoAnswer: f.elements.autoAnswer.checked }));
   toast("Configurações salvas");
   wpStop();
   if (WP_ONLY) wp$("wp").classList.remove("hidden");

@@ -570,4 +570,15 @@ def test_webphone_transfer_directory(client, admin):
     gw = {"host": "pabx.erasoft.local", "password": "x1"}
     client.put(f"/api/users/{me['id']}/gateway", json={**gw, "username": "206"}, headers=admin)
     client.put(f"/api/users/{ana['id']}/gateway", json={**gw, "username": "207"}, headers=admin)
-    assert client.get("/api/webphone/directory", headers=admin).json() == [{"name": "Ana", "ext": "207"}]
+    assert client.get("/api/webphone/directory", headers=admin).json() == [
+        {"queue": "Outros", "number": None, "mine": False, "users": [{"name": "Ana", "ext": "207"}]}]
+    # agrupa pelas filas: ramal externo = número do ramal interno membro da fila; o setor de quem transfere vem primeiro
+    caio = client.post("/api/users", json={"name": "Caio", "email": "caio@acme.com", "password": "cai12345", "role": "agent",
+                                           "tenant_id": me["tenant_id"]}, headers=admin).json()
+    client.put(f"/api/users/{caio['id']}/gateway", json={**gw, "username": "208"}, headers=admin)
+    e = {n: client.post("/api/extensions", json={"number": n, "name": n}, headers=admin).json()["id"] for n in ("206", "207", "208")}
+    client.post("/api/queues", json={"number": "800", "name": "Financeiro", "member_extension_ids": [e["207"]]}, headers=admin)
+    client.post("/api/queues", json={"number": "801", "name": "Suporte", "member_extension_ids": [e["206"], e["208"]]}, headers=admin)
+    out = client.get("/api/webphone/directory", headers=admin).json()
+    assert [(g["queue"], g["mine"], [u["name"] for u in g["users"]]) for g in out] == [
+        ("Suporte", True, ["Caio"]), ("Financeiro", False, ["Ana"])]

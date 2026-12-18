@@ -21,7 +21,7 @@ from ..asterisk.ami import get_ami
 from ..asterisk.service import CALL_DIGITS, apply_config_sync
 from ..config import get_settings
 from ..db import SessionLocal, get_db
-from ..models import CallRecord, Extension, Intercom, IntercomHttp, SipGateway, Tenant, User
+from ..models import CallRecord, Extension, Intercom, IntercomHttp, Queue, SipGateway, Tenant, User
 from .calls import agent_channel_prefixes
 from .common import audit
 from ..security import generate_secret, get_current_user, ip_allowed, user_from_token
@@ -185,11 +185,29 @@ def _my_gateway(user: User, db: Session) -> SipGateway | None:
 
 @router.get("/directory")
 def directory(user: User = Depends(get_current_user), db: Session = Depends(get_db)):
-    """Lista ao transferir: colegas da empresa com o ramal deles no PABX externo (sem senhas)."""
-    rows = db.execute(select(User.name, SipGateway.username).join(SipGateway, SipGateway.user_id == User.id)
-                      .where(User.tenant_id == user.tenant_id, User.active.is_(True), User.id != user.id)
-                      .order_by(User.name)).all()
-    return [{"name": n, "ext": e} for n, e in rows]
+    """Lista ao transferir: colegas com o ramal no PABX externo, agrupados pelas filas (setores).
+
+    De-para: o ramal externo tem o mesmo número do ramal interno que é membro da fila.
+    Primeiro as filas do próprio usuário, depois as outras e por fim quem não está em fila ("Outros")."""
+    ext_num = dict(db.execute(select(Extension.id, Extension.number).where(Extension.tenant_id == user.tenant_id)).all())
+    rows = db.execute(select(User.id, User.name, User.extension_id, SipGateway.username)
+                      .outerjoin(SipGateway, SipGateway.user_id == User.id)
+                      .where(User.tenant_id == user.tenant_id, User.active.is_(True))).all()
+    # número de cada usuário: o ramal externo; sem ele, o ramal interno vinculado (só para achar o setor de quem transfere)
+    nums = {uid: {n for n in (gw, ext_num.get(eid)) if n} for uid, _, eid, gw in rows}
+    people = sorted(((name, gw, uid) for uid, name, _, gw in rows if gw and uid != user.id), key=lambda p: p[0].lower())
+    groups, placed = [], set()
+    for q in db.scalars(select(Queue).where(Queue.tenant_id == user.tenant_id, Queue.active.is_(True))):
+        members = {ext_num.get(i) for i in q.member_extension_ids or []} - {None}
+        users = [{"name": n, "ext": e} for n, e, uid in people if nums[uid] & members]
+        placed |= {u["ext"] for u in users}
+        groups.append({"queue": q.name, "number": q.number, "mine": bool(nums.get(user.id, set()) & members), "users": users})
+    groups = [g for g in groups if g["users"]]
+    groups.sort(key=lambda g: (not g["mine"], g["queue"].lower()))
+    rest = [{"name": n, "ext": e} for n, e, _ in people if e not in placed]
+    if rest:
+        groups.append({"queue": "Outros", "number": None, "mine": False, "users": rest})
+    return groups
 
 
 @router.get("/gateway")

@@ -490,12 +490,14 @@ function wpDir(on) {
     .then((r) => { WP.dir = r; wpDirRender(); })
     .catch(() => { wp$("wp-dir-list").innerHTML = `<p class="wp-dir-empty">Não foi possível carregar a lista</p>`; });
 }
-function wpDirRender() {
+function wpDirRender() { // agrupado por fila (setor): o do próprio usuário vem primeiro
   const q = wp$("wp-dir-q").value.trim().toLowerCase();
-  const rows = (WP.dir || []).filter((u) => !q || u.name.toLowerCase().includes(q) || u.ext.includes(q));
-  wp$("wp-dir-list").innerHTML = rows.length
-    ? rows.map((u) => `<button type="button" role="listitem" data-ext="${esc(u.ext)}" title="Usar o ramal ${esc(u.ext)}"><span>${esc(u.name)}</span><b>${esc(u.ext)}</b></button>`).join("")
-    : `<p class="wp-dir-empty">${q ? "Ninguém encontrado" : "Nenhum colega com ramal externo cadastrado"}</p>`;
+  const html = (WP.dir || []).map((g) => {
+    const rows = g.users.filter((u) => !q || u.name.toLowerCase().includes(q) || u.ext.includes(q) || g.queue.toLowerCase().includes(q));
+    return rows.length ? `<div class="wp-dir-group${g.mine ? " mine" : ""}" role="group" aria-label="${esc(g.queue)}"><h4>${esc(g.queue)}${g.mine ? " <small>seu setor</small>" : ""}</h4>${
+      rows.map((u) => `<button type="button" data-ext="${esc(u.ext)}" title="Usar o ramal ${esc(u.ext)}"><span>${esc(u.name)}</span><b>${esc(u.ext)}</b></button>`).join("")}</div>` : "";
+  }).join("");
+  wp$("wp-dir-list").innerHTML = html || `<p class="wp-dir-empty">${q ? "Ninguém encontrado" : "Nenhum colega com ramal externo cadastrado"}</p>`;
 }
 
 // App Windows na rede do porteiro abre direto (o servidor só assina o digest); senão quem abre é o servidor.

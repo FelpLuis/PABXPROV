@@ -83,7 +83,7 @@ async function wpStart() {
   WP.ua.on("connecting", () => wpStatus("Conectando…", "warn"));
   WP.ua.on("registered", () => {
     WP.lastOk = Date.now();
-    wpStatus(wpPrefs().dnd ? "Não perturbe" : "Online", wpPrefs().dnd ? "away" : "ok");
+    wpReadyStatus();
     if (WP.cfg?.gateway) setTimeout(wpGatewayCheck, 4000); // o webphone entrou no servidor; confere o registro no PABX externo
   });
   WP.ua.on("unregistered", () => wpStatus("Offline", "bad"));
@@ -407,11 +407,32 @@ async function wpHistory() {
   }).join("") : '<p class="muted" style="text-align:center;margin:8px 0">Nenhuma ligação ainda.</p>';
 }
 
+// registrado: "Online" ou "Não perturbe"; a chave da barra mostra o mesmo estado
+function wpReadyStatus() {
+  const dnd = !!wpPrefs().dnd;
+  wpDndSwitch(dnd);
+  wpStatus(dnd ? "Não perturbe" : "Online", dnd ? "away" : "ok");
+}
+function wpDndSwitch(dnd) {
+  const b = wp$("wp-dnd");
+  b.classList.toggle("off", dnd);
+  b.setAttribute("aria-checked", String(!dnd));
+  b.setAttribute("aria-label", dnd ? "Não perturbe" : "Disponível");
+  b.title = dnd ? "Não perturbe (só ramais e porteiro tocam): clique para Disponível" : "Disponível: clique para Não perturbe";
+}
+function wpSetDnd(dnd) { // não precisa reconectar: a recusa de ligações externas é decidida ao chegar a chamada
+  localStorage.setItem(WP_PREFS_KEY, JSON.stringify({ ...wpPrefs(), dnd }));
+  wpDndSwitch(dnd);
+  if (wp$("wp-settings").elements.dnd) wp$("wp-settings").elements.dnd.checked = dnd;
+  if (WP.ua?.isRegistered()) wpReadyStatus();
+  toast(dnd ? "Não perturbe: ligações externas serão recusadas" : "Disponível");
+}
+
 async function wpGatewayCheck() {
   const g = await api("GET", "/webphone/gateway", undefined, { tenant: false }).catch(() => null);
   if (!g || !WP.cfg?.gateway || !WP.ua?.isRegistered()) return g;
   if (g.status !== "registrado") wpStatus(`PABX externo: ${g.status}`, "warn");
-  else wpStatus(wpPrefs().dnd ? "Não perturbe" : "Online", wpPrefs().dnd ? "away" : "ok"); // voltou
+  else wpReadyStatus(); // voltou
   return g;
 }
 
@@ -434,6 +455,7 @@ async function wpFillSettings() {
   const f = wp$("wp-settings");
   const prefs = wpPrefs();
   f.elements.dnd.checked = !!prefs.dnd;
+  f.elements.theme.value = document.documentElement.getAttribute("data-theme") === "light" ? "light" : "dark";
   f.elements.autoAnswer.checked = !!prefs.autoAnswer;
   if (window.PabxNative?.autostart) { // só no app do Windows
     wp$("wp-autostart").classList.remove("hidden");
@@ -530,6 +552,9 @@ function wpInit() {
   wp$("wp").dataset.tab = "keys";
   document.querySelectorAll("[data-wptab]").forEach((b) => (b.onclick = () => wpTab(b.dataset.wptab)));
   wp$("wp-settings").onsubmit = wpSaveSettings;
+  wp$("wp-settings").elements.theme.onchange = (e) => setTheme(e.target.value); // muda na hora, sem reconectar
+  wp$("wp-dnd").onclick = () => wpSetDnd(!wpPrefs().dnd);
+  wpDndSwitch(!!wpPrefs().dnd);
   wp$("wp-popout").onclick = () => {
     const w = window.open("/webphone", "updown-webphone", "width=340,height=600");
     if (w) w.focus();

@@ -7,7 +7,7 @@ from pathlib import Path
 from fastapi import FastAPI, Request
 from fastapi.responses import FileResponse, PlainTextResponse
 from fastapi.staticfiles import StaticFiles
-from sqlalchemy import select
+from sqlalchemy import inspect, select, text
 
 from .asterisk.ami import AMIClient, set_ami
 from .asterisk.service import apply_config_sync, register_handlers
@@ -25,8 +25,19 @@ FRONTEND_DIR = Path(__file__).resolve().parents[2] / "frontend"
 DOWNLOADS_DIR = FRONTEND_DIR.parent / "downloads"  # apps do webphone gerados por install/build-apps.sh
 
 
+# colunas criadas depois da tabela: create_all não altera tabela existente
+NEW_COLUMNS = {"ixc_integrations": {"client_url": "VARCHAR(300)"}}
+
+
 def init_db() -> None:
     Base.metadata.create_all(engine)
+    insp = inspect(engine)
+    with engine.begin() as conn:
+        for table, cols in NEW_COLUMNS.items():
+            have = {c["name"] for c in insp.get_columns(table)}
+            for name, ddl in cols.items():
+                if name not in have:
+                    conn.execute(text(f"ALTER TABLE {table} ADD COLUMN {name} {ddl}"))
     s = get_settings()
     with SessionLocal() as db:
         if not db.scalar(select(User.id).where(User.role == "superadmin")):

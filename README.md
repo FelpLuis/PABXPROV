@@ -155,6 +155,9 @@ Também aceita direto o relatório **Boletos em aberto** do IXC (colunas *Razão
 só para o discador) e escolha esse tronco na campanha; no modo *fila*, quem atende vê no webphone **nome, telefone e
 CPF** do cliente (CPF buscado no IXC pelo ID quando a planilha não traz). *Contatos → Exportar mailing (Erasoft)* gera
 o arquivo para o discador do Erasoft: sem acentos, pontos ou traços, telefones e CPF só com números.
+Clicar no card do cliente no softphone abre o IXC no navegador do PC e copia o ID do cliente para colar na busca de
+Clientes (o IXC abre o cadastro numa janela interna, sem link direto; app Windows 1.6.5+). Se o seu IXC abrir um
+cliente pelo endereço, informe o modelo em *Integração IXC › Link do cadastro do cliente* com `{id}`.
 
 ### Falar o valor em aberto (opcional)
 

@@ -977,6 +977,8 @@ pages.ixc = async (el) => {
     { name: "base_url", label: "URL do IXC", required: true, placeholder: "https://ixc.seuprovedor.com.br", full: true },
     { name: "user_id", label: "ID do usuário (token)", required: true, help: "Configurações > Usuários > Token" },
     { name: "token", label: "Token", type: "password", help: integ ? "Vazio = manter o atual" : "" },
+    { name: "client_url", label: "Link do cadastro do cliente (softphone)", full: true, placeholder: "https://ixc.seuprovedor.com.br/...{id}...",
+      help: "Opcional. Vazio = o card do softphone abre o IXC e copia o ID do cliente para colar na busca. Preencha só se o seu IXC abrir um cliente pelo endereço (troque o número do cliente por {id})." },
     { name: "verify_ssl", label: "Verificar certificado SSL", type: "checkbox", default: true },
     { name: "active", label: "Ativa", type: "checkbox", default: true },
   ];
@@ -991,6 +993,7 @@ pages.ixc = async (el) => {
     ev.preventDefault();
     const d = readForm(form, fields);
     if (!d.token) d.token = "";
+    d.client_url = (d.client_url || "").trim() || null;
     await api("PUT", "/ixc", d);
     toast("Integração salva");
     render();

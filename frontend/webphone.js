@@ -157,8 +157,16 @@ function wpAttach(session, incoming, request) {
     api("GET", url, undefined, { tenant: false }).then((c) => {
       if (!c.name || WP.session !== session) return;
       const p = c.phone.replace(/^(\d\d)(\d{4,5})(\d{4})$/, "($1) $2-$3");
-      wp$("wp-client").innerHTML = `<b>${esc(c.name)}</b><span>${ic("phone", "sm")}${esc(p)}</span>${c.document ? `<span>CPF/CNPJ <b>${esc(c.document)}</b></span>` : ""}`;
-      wp$("wp-client").classList.remove("hidden");
+      const card = wp$("wp-client");
+      card.innerHTML = `<b>${esc(c.name)}</b><span>${ic("phone", "sm")}${esc(p)}</span>${c.document ? `<span>CPF/CNPJ <b>${esc(c.document)}</b></span>` : ""}`
+        + (c.id ? `<span>ID no IXC <b>${esc(c.id)}</b></span>` : "") + (c.url ? `<small>Abrir no IXC ↗ (copia o ID)</small>` : "");
+      card.disabled = !c.url;
+      card.onclick = c.url ? () => {
+        // o IXC não abre um cadastro pelo endereço: leva o ID copiado para colar na busca de Clientes
+        if (c.id) navigator.clipboard?.writeText(c.id).then(() => toast(`ID ${c.id} copiado: cole na busca de Clientes do IXC`), () => {});
+        window.open(c.url, "_blank", "noopener"); // app Windows: abre no navegador do PC
+      } : null;
+      card.classList.remove("hidden");
     }).catch(() => { /* sem IXC ou cliente não encontrado */ });
   }
   const icm = wpIntercom(number);

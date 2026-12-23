@@ -338,6 +338,7 @@ class IxcIntegration(Base):
     token: Mapped[str] = mapped_column(String(200))
     verify_ssl: Mapped[bool] = mapped_column(Boolean, default=True)
     active: Mapped[bool] = mapped_column(Boolean, default=True)
+    client_url: Mapped[str | None] = mapped_column(String(300))  # tela do cadastro do cliente, com {id}
     last_sync_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 

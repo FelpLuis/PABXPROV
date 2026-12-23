@@ -133,6 +133,18 @@ function wpBindMedia(pc) {
   });
 }
 
+// cópia pelo clique: funciona também no app Windows antigo, que não libera a área de transferência do navegador
+function wpCopy(text) {
+  const ta = Object.assign(document.createElement("textarea"), { value: text, readOnly: true });
+  ta.style.cssText = "position:fixed;top:0;left:0;opacity:0";
+  document.body.append(ta);
+  ta.select();
+  const ok = document.execCommand("copy");
+  ta.remove();
+  if (!ok) navigator.clipboard?.writeText(text).catch(() => {});
+  return ok;
+}
+
 function wpAttach(session, incoming, request) {
   WP.session = session; WP.muted = false; WP.held = false;
   const started = Date.now();
@@ -171,7 +183,7 @@ function wpAttach(session, incoming, request) {
       card.disabled = !c.url;
       card.onclick = c.url ? () => {
         // o IXC não abre um cadastro pelo endereço: leva o ID copiado para colar na busca de Clientes
-        if (c.id) navigator.clipboard?.writeText(c.id).then(() => toast(`ID ${c.id} copiado: cole na busca de Clientes do IXC`), () => {});
+        if (c.id && wpCopy(c.id)) toast(`ID ${c.id} copiado: cole na busca de Clientes do IXC`);
         window.open(c.url, "_blank", "noopener"); // app Windows: abre no navegador do PC
       } : null;
       card.classList.remove("hidden");

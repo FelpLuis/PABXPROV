@@ -208,7 +208,7 @@ if (!app.requestSingleInstanceLock()) {
     session.defaultSession.setPermissionRequestHandler((wc, permission, cb) => {
       const server = loadConfig().server;
       const fromServer = (server && wc.getURL().startsWith(server));
-      cb(fromServer && ["media", "notifications", "audioCapture", "videoCapture"].includes(permission));
+      cb(fromServer && ["media", "notifications", "audioCapture", "videoCapture", "clipboard-sanitized-write"].includes(permission));
     });
     // a impressão digital confirmada do servidor vale também para baixar a atualização (fora da janela)
     session.defaultSession.setCertificateVerifyProc((req, cb) => {

@@ -940,7 +940,8 @@ async function showContacts(cid, status = "") {
   openModal(`Contatos da campanha #${cid}`, `
     <div class="filters">
       <label>Status<select data-status><option value="">Todos</option>${Object.entries(CONTACT_STATUS).map(([k, l]) => `<option value="${k}" ${status === k ? "selected" : ""}>${l}</option>`).join("")}</select></label>
-      ${isSupervisor() ? `<label>Importar CSV (nome;telefone;telefone2;documento;valor)<input type="file" accept=".csv" data-csv></label>` : ""}
+      ${isSupervisor() ? `<label>Importar CSV (nome;telefone;telefone2;documento;valor ou relatório de boletos do IXC)<input type="file" accept=".csv" data-csv></label>
+        <button class="btn" data-mailing title="Sem acentos, pontos e traços; telefones e CPF só com números">${ic("download")}Exportar mailing (Erasoft)</button>` : ""}
     </div>
     <p class="muted">${data.total} contato(s) — mostrando até 200</p>
     ${table([
@@ -953,6 +954,12 @@ async function showContacts(cid, status = "") {
       { label: "Última ligação", render: (c) => fmtDate(c.last_call_at) },
     ], data.items)}`, (body) => {
     $("[data-status]", body).onchange = (ev) => showContacts(cid, ev.target.value);
+    const mail = $("[data-mailing]", body);
+    if (mail) mail.onclick = () => guard(async () => {
+      const res = await api("GET", `/campaigns/${cid}/contacts/mailing.csv`, undefined, { raw: true });
+      const a = Object.assign(document.createElement("a"), { href: URL.createObjectURL(await res.blob()), download: `mailing-${cid}.csv` });
+      a.click();
+    });
     const csv = $("[data-csv]", body);
     if (csv) csv.onchange = () => guard(async () => {
       const fd = new FormData();

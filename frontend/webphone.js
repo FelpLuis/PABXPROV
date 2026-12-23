@@ -149,6 +149,17 @@ function wpAttach(session, incoming, request) {
   if (lid) { showDigits(); WP.digitsTimer = setInterval(showDigits, 1500); }
   const remote = session.remote_identity;
   const number = remote.uri.user;
+  // discador: mostra o contato discado; outra ligação de fora: o cliente do IXC dono do número
+  const contact = incoming && request && !WP.cfg.custom ? request.getHeader("X-PABX-Contact") : "";
+  if (contact || (incoming && request && !WP.cfg.custom && request.getHeader("X-PABX-Origin") === "external")) {
+    const url = contact ? `/webphone/contact/${encodeURIComponent(contact)}` : `/webphone/client/${encodeURIComponent(number)}`;
+    api("GET", url, undefined, { tenant: false }).then((c) => {
+      if (!c.name || WP.session !== session) return;
+      const p = c.phone.replace(/^(\d\d)(\d{4,5})(\d{4})$/, "($1) $2-$3");
+      wp$("wp-client").innerHTML = `<b>${esc(c.name)}</b><span>${ic("phone", "sm")}${esc(p)}</span>${c.document ? `<span>CPF/CNPJ <b>${esc(c.document)}</b></span>` : ""}`;
+      wp$("wp-client").classList.remove("hidden");
+    }).catch(() => { /* sem IXC ou cliente não encontrado */ });
+  }
   const icm = wpIntercom(number);
   const who = icm ? icm.name : (remote.display_name && remote.display_name !== number ? remote.display_name : "");
   wp$("wp-avatar").innerHTML = icm ? ic("door", "lg") : esc((who || number).split(/\s+/).map((w) => w[0]).slice(0, 2).join("").toUpperCase());
@@ -214,6 +225,7 @@ function wpAttach(session, incoming, request) {
       ["wp-mute", "wp-hold"].forEach((id) => wp$(id).classList.remove("on"));
       wp$("wp-peer").innerHTML = "";
       wp$("wp-digits").classList.add("hidden");
+      wp$("wp-client").classList.add("hidden");
       wpState("");
     }, 1800);
   };

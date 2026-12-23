@@ -4,7 +4,6 @@ import csv
 import io
 import logging
 import re
-import unicodedata
 
 import httpx
 from fastapi import APIRouter, BackgroundTasks, Depends, File, HTTPException, Query, UploadFile
@@ -15,7 +14,7 @@ from sqlalchemy.orm import Session
 from .. import schemas
 from ..db import get_db
 from ..dialer.engine import get_engine, sync_campaign_from_ixc
-from ..integrations.ixc import IxcClient, IxcFilters, normalize_phone
+from ..integrations.ixc import IxcClient, IxcFilters, normalize_phone, plain_text
 from ..models import AudioFile, Campaign, CampaignContact, IxcIntegration, Tenant, Trunk, User
 from ..security import require_admin, require_supervisor
 from .common import audit, schedule_apply, tenant_scope
@@ -290,12 +289,6 @@ def import_csv(
     return {"importados": ok, "ignorados": skipped}
 
 
-def mailing_text(value: str | None) -> str:
-    """Texto para o mailing do Erasoft: sem acento, ponto, traço ou outro símbolo."""
-    plain = unicodedata.normalize("NFKD", value or "").encode("ascii", "ignore").decode()
-    return " ".join(re.sub(r"[^A-Za-z0-9 ]", " ", plain).split())
-
-
 @router.get("/campaigns/{cid}/contacts/mailing.csv")
 def export_mailing(
     cid: int,
@@ -324,7 +317,7 @@ def export_mailing(
     w = csv.writer(buf, delimiter=";", lineterminator="\r\n")
     w.writerow(["ID", "NOME", "CPF", *[f"TELEFONE{i + 1}" for i in range(width)]])
     for c in contacts:
-        w.writerow([re.sub(r"\D", "", c.external_id or ""), mailing_text(c.name), re.sub(r"\D", "", c.document or ""),
+        w.writerow([re.sub(r"\D", "", c.external_id or ""), plain_text(c.name), re.sub(r"\D", "", c.document or ""),
                     *[re.sub(r"\D", "", p) for p in c.phones], *[""] * (width - len(c.phones))])
     return Response(buf.getvalue(), media_type="text/csv", headers={"Content-Disposition": f"attachment; filename=mailing-{cid}.csv"})
 

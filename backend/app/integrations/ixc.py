@@ -11,6 +11,7 @@ import base64
 import json
 import logging
 import re
+import unicodedata
 from dataclasses import dataclass, field
 from datetime import date, timedelta
 
@@ -34,6 +35,12 @@ def normalize_phone(raw: str | None) -> str | None:
     if digits[:2] in ("00", "01", "02", "03", "04", "05", "06", "07", "08", "09", "10"):
         return None
     return digits
+
+
+def plain_text(value: str | None) -> str:
+    """Sem acento, ponto, traço ou outro símbolo (mailing e bina do Erasoft)."""
+    plain = unicodedata.normalize("NFKD", value or "").encode("ascii", "ignore").decode()
+    return " ".join(re.sub(r"[^A-Za-z0-9 ]", " ", plain).split())
 
 
 @dataclass
@@ -69,9 +76,9 @@ class IxcFilters:
 
 class IxcClient:
     def __init__(self, base_url: str, user_id: str, token: str, verify_ssl: bool = True, timeout: float = 30):
-        # Aceita a URL copiada do navegador (…/adm.php) ou já com /webservice/v1.
-        root = re.sub(r"/([^/]+\.php|webservice)([/?#].*)?$", "", base_url.strip())
-        self.base = root.rstrip("/") + "/webservice/v1"
+        # aceita a URL copiada do navegador (…/adm.php, …/webservice/v1): a API fica na raiz
+        base = re.sub(r"(/adm\.php|/webservice/v1)+/?$", "", base_url.strip().rstrip("/"), flags=re.I)
+        self.base = base.rstrip("/") + "/webservice/v1"
         auth = base64.b64encode(f"{user_id}:{token}".encode()).decode()
         self.headers = {"Authorization": f"Basic {auth}", "Content-Type": "application/json", "ixcsoft": "listar"}
         self.verify = verify_ssl

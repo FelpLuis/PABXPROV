@@ -18,6 +18,11 @@ def test_normalize_phone():
     assert ixc.normalize_phone("") is None
 
 
+def test_ixc_base_url_from_browser():
+    for url in ("https://ixc.x.com.br", "https://ixc.x.com.br/", "https://ixc.x.com.br/adm.php", "https://ixc.x.com.br/webservice/v1/"):
+        assert ixc.IxcClient(url, "1", "t").base == "https://ixc.x.com.br/webservice/v1"
+
+
 def test_in_schedule():
     c = Campaign(schedule_days=[1, 2, 3, 4, 5], schedule_start="08:00", schedule_end="18:00")
     # 2026-12-02 é quarta; 13:00 UTC = 10:00 em São Paulo
@@ -187,3 +192,19 @@ def test_ixc_report_csv_and_webphone_contact(client, admin, tenant, monkeypatch)
     r = client.get(f"/api/campaigns/{cid}/contacts/mailing.csv", headers=admin)
     assert r.text.splitlines() == ["ID;NOME;CPF;TELEFONE1;TELEFONE2", "12172;VALDEMIR;12345678900;13974254993;13992050128",
                                    "12173;Jose D Avila Souza Jr;98765432100;11988887777;"]
+    # fila do Erasoft (7014) discada pelo tronco, com o número do cliente na bina
+    with SessionLocal() as db:
+        camp = db.get(Campaign, cid)
+        camp.flow = {"mode": "trunk_queue", "queue": "7014"}
+        db.commit()
+        dp = confgen.campaign_dialplan(camp, db.get(Tenant, tenant["id"]), {})
+    assert f"Dial(PJSIP/7014@trunk_{tenant['slug']}_{trunk['id']},300)" in dp and "Set(CALLERID(num)=${CONTACT_PHONE})" in dp
+    # volta pelo Erasoft para o webphone: reconhece o contato discado há pouco (sem buscar telefone no IXC)
+    with SessionLocal() as db:
+        c2 = db.query(CampaignContact).filter_by(external_id="12173").one()
+        c2.last_call_at = datetime.now(timezone.utc)
+        db.commit()
+    calls.clear()
+    assert client.get("/api/webphone/client/011988887777", headers=admin).json() == {
+        "id": "12173", "name": "José D'Ávila-Souza Jr.", "document": "987.654.321-00", "phone": "11988887777"}
+    assert calls == []

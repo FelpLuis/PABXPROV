@@ -582,7 +582,20 @@ def campaign_dialplan(campaign: Campaign, tenant: Tenant, audios: dict[int, Audi
         out.append(f" same => n,Gosub(sub-record,s,1({slug}))")
 
     mode = flow.get("mode", "ivr")
-    if mode == "queue":
+    if mode == "trunk_queue":
+        # fila do PABX externo (ex.: Erasoft): disca a fila pelo mesmo tronco, com o número e o nome do cliente na bina
+        queue = safe(str(flow.get("queue", "")))
+        intro = audio(flow.get("intro_audio_id"))
+        if intro:
+            out.append(f" same => n,Playback({intro})")
+        out += [
+            f" same => n,{result_event('transferred')}",
+            " same => n,Set(CALLERID(num)=${CONTACT_PHONE})",
+            " same => n,Set(CALLERID(name)=${CONTACT_NAME})",
+            f" same => n,Dial(PJSIP/{queue}@trunk_{slug}_{campaign.trunk_id},300)",
+            " same => n,Hangup()",
+        ]
+    elif mode == "queue":
         queue = safe(str(flow.get("queue", "")))
         intro = audio(flow.get("intro_audio_id"))
         if intro:
@@ -643,7 +656,7 @@ def campaign_dialplan(campaign: Campaign, tenant: Tenant, audios: dict[int, Audi
             f" same => n,{result_event('no_input')}",
             " same => n,Hangup()",
         ]
-    if mode == "queue" and campaign.amd_enabled:
+    if mode in ("queue", "trunk_queue") and campaign.amd_enabled:
         out += [f" same => n(machine),{result_event('machine')}", " same => n,Hangup()"]
     out.append("")
     return "\n".join(out)

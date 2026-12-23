@@ -287,7 +287,7 @@ class FlowOption(BaseModel):
 
 
 class CallFlow(BaseModel):
-    mode: Literal["ivr", "queue"] = "ivr"
+    mode: Literal["ivr", "queue", "trunk_queue"] = "ivr"  # trunk_queue: fila do PABX externo, discada pelo tronco
     queue: str | None = None
     intro_audio_id: int | None = None
     audio_ids: list[int] = []

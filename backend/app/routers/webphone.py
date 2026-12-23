@@ -6,6 +6,7 @@ import logging
 import re
 import secrets
 import socket
+from datetime import timedelta
 from urllib.request import parse_http_list, parse_keqv_list
 from urllib.parse import urlsplit
 from typing import Literal
@@ -22,7 +23,7 @@ from ..asterisk.service import CALL_DIGITS, apply_config_sync
 from ..config import get_settings
 from ..db import SessionLocal, get_db
 from ..integrations.ixc import IxcClient, normalize_phone
-from ..models import CallRecord, Campaign, CampaignContact, Extension, Intercom, IntercomHttp, IxcIntegration, Queue, SipGateway, Tenant, User
+from ..models import CallRecord, Campaign, CampaignContact, Extension, Intercom, IntercomHttp, IxcIntegration, Queue, SipGateway, Tenant, User, utcnow
 from .calls import agent_channel_prefixes
 from .common import audit
 from ..security import generate_secret, get_current_user, ip_allowed, user_from_token
@@ -263,13 +264,7 @@ def _ixc(tenant: Tenant, db: Session) -> IxcClient | None:
     return IxcClient(integ.base_url, integ.user_id, integ.token, integ.verify_ssl, timeout=8) if integ else None
 
 
-@router.get("/contact/{contact_id}")
-def dialer_contact(contact_id: int, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
-    """Contato da campanha do discador que está sendo transferido para este webphone."""
-    _, tenant = _user_extension(user, db)
-    c = db.scalar(select(CampaignContact).join(Campaign).where(CampaignContact.id == contact_id, Campaign.tenant_id == tenant.id))
-    if not c:
-        return {}
+def _contact_info(c: CampaignContact, tenant: Tenant, db: Session, phone: str = "") -> dict:
     ixc = _ixc(tenant, db)
     if not c.document and c.external_id and ixc:  # planilha sem CPF: busca no IXC pelo ID do cliente e guarda
         try:
@@ -280,16 +275,34 @@ def dialer_contact(contact_id: int, user: User = Depends(get_current_user), db: 
                 db.commit()
         except (httpx.HTTPError, RuntimeError, ValueError) as exc:
             log.warning("IXC: falha ao buscar o cliente %s: %s", c.external_id, exc)
-    phone = c.phones[c.phone_index % len(c.phones)] if c.phones else ""
+    phone = phone or (c.phones[c.phone_index % len(c.phones)] if c.phones else "")
     return {"id": c.external_id or "", "name": c.name, "document": c.document or "", "phone": phone}
+
+
+@router.get("/contact/{contact_id}")
+def dialer_contact(contact_id: int, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    """Contato da campanha do discador que está sendo transferido para este webphone."""
+    _, tenant = _user_extension(user, db)
+    c = db.scalar(select(CampaignContact).join(Campaign).where(CampaignContact.id == contact_id, Campaign.tenant_id == tenant.id))
+    return _contact_info(c, tenant, db) if c else {}
 
 
 @router.get("/client/{phone}")
 def caller_client(phone: str, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     """Cliente do IXC dono do número que está ligando (ligação de fora, ex.: pelo PABX externo)."""
     _, tenant = _user_extension(user, db)
+    p = normalize_phone(phone)
+    if not p:
+        return {}
+    # discador transferido para a fila do PABX externo: chega com o número do cliente na bina
+    recent = db.scalars(select(CampaignContact).join(Campaign).where(
+        Campaign.tenant_id == tenant.id, CampaignContact.last_call_at >= utcnow() - timedelta(minutes=30)
+    ).order_by(CampaignContact.last_call_at.desc())).all()
+    c = next((c for c in recent if p in c.phones), None)
+    if c:
+        return _contact_info(c, tenant, db, p)
     ixc = _ixc(tenant, db)
-    if not ixc or not normalize_phone(phone):
+    if not ixc:
         return {}
     try:
         cli = ixc.find_client_by_phone(phone)

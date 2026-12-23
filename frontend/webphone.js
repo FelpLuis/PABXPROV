@@ -150,8 +150,9 @@ function wpAttach(session, incoming, request) {
   const remote = session.remote_identity;
   const number = remote.uri.user;
   // discador: mostra o contato discado; outra ligação de fora: o cliente do IXC dono do número
-  const contact = incoming && request && !WP.cfg.custom ? request.getHeader("X-PABX-Contact") : "";
-  if (contact || (incoming && request && !WP.cfg.custom && request.getHeader("X-PABX-Origin") === "external")) {
+  const viaServer = incoming && request && (!WP.cfg.custom || WP.cfg.gateway); // PABX externo também passa pelo servidor UPDOWN
+  const contact = viaServer ? request.getHeader("X-PABX-Contact") : "";
+  if (contact || (viaServer && request.getHeader("X-PABX-Origin") === "external")) {
     const url = contact ? `/webphone/contact/${encodeURIComponent(contact)}` : `/webphone/client/${encodeURIComponent(number)}`;
     api("GET", url, undefined, { tenant: false }).then((c) => {
       if (!c.name || WP.session !== session) return;

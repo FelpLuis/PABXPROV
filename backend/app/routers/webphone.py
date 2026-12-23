@@ -282,7 +282,9 @@ def _contact_info(c: CampaignContact, tenant: Tenant, db: Session, phone: str = 
 @router.get("/contact/{contact_id}")
 def dialer_contact(contact_id: int, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     """Contato da campanha do discador que está sendo transferido para este webphone."""
-    _, tenant = _user_extension(user, db)
+    tenant = db.get(Tenant, user.tenant_id) if user.tenant_id else None  # usuário só com PABX externo não tem ramal aqui
+    if not tenant:
+        return {}
     c = db.scalar(select(CampaignContact).join(Campaign).where(CampaignContact.id == contact_id, Campaign.tenant_id == tenant.id))
     return _contact_info(c, tenant, db) if c else {}
 
@@ -290,9 +292,12 @@ def dialer_contact(contact_id: int, user: User = Depends(get_current_user), db: 
 @router.get("/client/{phone}")
 def caller_client(phone: str, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     """Cliente do IXC dono do número que está ligando (ligação de fora, ex.: pelo PABX externo)."""
-    _, tenant = _user_extension(user, db)
+    tenant = db.get(Tenant, user.tenant_id) if user.tenant_id else None
+    if not tenant:
+        return {}
     p = normalize_phone(phone)
     if not p:
+        log.info("Webphone: número %s não parece telefone, sem busca do cliente", phone)
         return {}
     # discador transferido para a fila do PABX externo: chega com o número do cliente na bina
     recent = db.scalars(select(CampaignContact).join(Campaign).where(
@@ -310,6 +315,7 @@ def caller_client(phone: str, user: User = Depends(get_current_user), db: Sessio
         log.warning("IXC: falha ao buscar o cliente do número %s: %s", phone, exc)
         return {}
     if not cli:
+        log.info("IXC: nenhum cliente com o telefone %s (recebido como %s)", p, phone)
         return {}
     return {"id": str(cli.get("id") or ""), "name": (cli.get("razao") or cli.get("fantasia") or "").strip(),
             "document": cli.get("cnpj_cpf") or "", "phone": normalize_phone(phone)}

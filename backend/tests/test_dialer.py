@@ -208,3 +208,7 @@ def test_ixc_report_csv_and_webphone_contact(client, admin, tenant, monkeypatch)
     assert client.get("/api/webphone/client/011988887777", headers=admin).json() == {
         "id": "12173", "name": "José D'Ávila-Souza Jr.", "document": "987.654.321-00", "phone": "11988887777"}
     assert calls == []
+    # usuário só com PABX externo (sem ramal no painel) também vê o cliente
+    me = client.get("/api/auth/me", headers=admin).json()
+    client.put(f"/api/users/{me['id']}", json={**me, "extension_id": None}, headers=admin)
+    assert client.get("/api/webphone/client/011988887777", headers=admin).json()["name"] == "José D'Ávila-Souza Jr."

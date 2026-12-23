@@ -818,8 +818,8 @@ function flowEditorHtml(flow) {
   window.__flowOptRow = optRow;
   return `<fieldset style="margin-top:14px"><legend>Call flow (o que acontece quando o cliente atende)</legend>
     <div class="form-grid">
-      <label>Modo<select data-flow="mode"><option value="ivr" ${flow.mode !== "queue" ? "selected" : ""}>URA de cobrança (mensagem + teclas)</option><option value="queue" ${flow.mode === "queue" ? "selected" : ""}>Transferir direto para fila de cobradores</option></select></label>
-      <label>Fila (modo transferência)<input data-flow="queue" value="${esc(flow.queue || "")}" placeholder="ex.: 600"></label>
+      <label>Modo<select data-flow="mode"><option value="ivr" ${flow.mode !== "queue" ? "selected" : ""}>URA de cobrança (mensagem + teclas)</option><option value="queue" ${flow.mode === "queue" ? "selected" : ""}>Transferir direto para fila de cobradores</option><option value="trunk_queue" ${flow.mode === "trunk_queue" ? "selected" : ""}>Transferir para fila do PABX externo (Erasoft), pelo tronco</option></select></label>
+      <label>Fila (modo transferência)<input data-flow="queue" value="${esc(flow.queue || "")}" placeholder="ex.: 600 ou 7014 (Erasoft)"></label>
       <label>Áudio inicial (modo fila)${aud("intro_audio_id", flow.intro_audio_id)}</label>
       <label>Mensagem principal${aud("audio_1", (flow.audio_ids || [])[0])}<span class="help">Ex.: "Olá, aqui é do provedor X, consta em aberto o valor de..."</span></label>
       <label>Mensagem do menu${aud("audio_2", (flow.audio_ids || [])[1])}<span class="help">Ex.: "Tecle 1 para falar com atendente, 2 se já pagou..."</span></label>

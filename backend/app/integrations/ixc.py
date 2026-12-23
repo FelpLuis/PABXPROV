@@ -11,6 +11,7 @@ import base64
 import json
 import logging
 import re
+import unicodedata
 from dataclasses import dataclass, field
 from datetime import date, timedelta
 
@@ -34,6 +35,12 @@ def normalize_phone(raw: str | None) -> str | None:
     if digits[:2] in ("00", "01", "02", "03", "04", "05", "06", "07", "08", "09", "10"):
         return None
     return digits
+
+
+def plain_text(value: str | None) -> str:
+    """Sem acento, ponto, traço ou outro símbolo (mailing e bina do Erasoft)."""
+    plain = unicodedata.normalize("NFKD", value or "").encode("ascii", "ignore").decode()
+    return " ".join(re.sub(r"[^A-Za-z0-9 ]", " ", plain).split())
 
 
 @dataclass

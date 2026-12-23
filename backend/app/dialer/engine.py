@@ -22,7 +22,7 @@ from sqlalchemy import func, or_, select
 
 from ..config import get_settings
 from ..db import SessionLocal
-from ..integrations.ixc import IxcClient, IxcFilters
+from ..integrations.ixc import IxcClient, IxcFilters, plain_text
 from ..models import Campaign, CampaignContact, IxcIntegration, Tenant, Trunk, utcnow
 
 log = logging.getLogger("pabx.dialer")
@@ -208,6 +208,8 @@ class DialerEngine:
                             "timeout": camp.ring_timeout,
                             "tenant": tenant.slug,
                             "amount": f"{contact.amount_due:.2f}",
+                            "phone": phone,
+                            "name": plain_text(contact.name)[:40],
                         }
                     )
                     picked += 1
@@ -238,6 +240,8 @@ class DialerEngine:
             ("Variable", f"CONTACT_ID={job['contact_id']}"),
             ("Variable", f"CAMPAIGN_ID={job['campaign_id']}"),
             ("Variable", f"AMOUNT={job['amount']}"),
+            ("Variable", f"CONTACT_PHONE={job['phone']}"),
+            ("Variable", f"CONTACT_NAME={job['name']}"),
         ]
         try:
             resp = await self.ami.send_action("Originate", fields, timeout=10)

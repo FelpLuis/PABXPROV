@@ -152,14 +152,22 @@ function wpAttach(session, incoming, request) {
   // discador: mostra o contato discado; outra ligação de fora: o cliente do IXC dono do número
   const viaServer = incoming && request && (!WP.cfg.custom || WP.cfg.gateway); // PABX externo também passa pelo servidor UPDOWN
   const contact = viaServer ? request.getHeader("X-PABX-Contact") : "";
-  if (contact || (viaServer && request.getHeader("X-PABX-Origin") === "external")) {
+  let notified = false; // notificação do sistema: espera a busca do cliente para já mostrar o nome
+  const notify = (text) => {
+    if (notified || !incoming || !window.PabxNative || WP.session !== session || session.isEstablished()) return;
+    notified = true;
+    PabxNative.incoming(String(text)); // app Windows/Android: notificação do sistema
+  };
+  const lookup = contact || (viaServer && request.getHeader("X-PABX-Origin") === "external");
+  if (lookup) {
     const url = contact ? `/webphone/contact/${encodeURIComponent(contact)}` : `/webphone/client/${encodeURIComponent(number)}`;
     api("GET", url, undefined, { tenant: false }).then((c) => {
-      if (!c.name || WP.session !== session) return;
+      if (!c.name || WP.session !== session) return notify(number);
       const p = c.phone.replace(/^(\d\d)(\d{4,5})(\d{4})$/, "($1) $2-$3");
+      notify(`${c.name} · ${p}`);
       const card = wp$("wp-client");
-      card.innerHTML = `<b>${esc(c.name)}</b><span>${ic("phone", "sm")}${esc(p)}</span>${c.document ? `<span>CPF/CNPJ <b>${esc(c.document)}</b></span>` : ""}`
-        + (c.id ? `<span>ID no IXC <b>${esc(c.id)}</b></span>` : "") + (c.url ? `<small>Abrir no IXC ↗ (copia o ID)</small>` : "");
+      card.innerHTML = `<b>${esc(c.name)}</b><span>${ic("phone", "sm")}${esc(p)}</span>`
+        + (c.id ? `<span>ID no IXC <b>${esc(c.id)}</b></span>` : "") + (c.document ? `<span>CPF/CNPJ <b>${esc(c.document)}</b></span>` : "") + (c.url ? `<small>Abrir no IXC ↗ (copia o ID)</small>` : "");
       card.disabled = !c.url;
       card.onclick = c.url ? () => {
         // o IXC não abre um cadastro pelo endereço: leva o ID copiado para colar na busca de Clientes
@@ -167,7 +175,7 @@ function wpAttach(session, incoming, request) {
         window.open(c.url, "_blank", "noopener"); // app Windows: abre no navegador do PC
       } : null;
       card.classList.remove("hidden");
-    }).catch(() => { /* sem IXC ou cliente não encontrado */ });
+    }).catch(() => notify(number)); // sem IXC ou cliente não encontrado
   }
   const icm = wpIntercom(number);
   const who = icm ? icm.name : (remote.display_name && remote.display_name !== number ? remote.display_name : "");
@@ -181,7 +189,8 @@ function wpAttach(session, incoming, request) {
   wpState(incoming ? (icm ? "Interfone chamando…" : "Chamada recebida…") : "Chamando…");
   wp$("wp-answer").classList.toggle("hidden", !incoming);
   if (incoming) wpRing(true);
-  if (incoming && window.PabxNative) PabxNative.incoming(String(who || number)); // app Windows/Android: notificação do sistema
+  if (lookup) setTimeout(() => notify(who || number), 1500); // IXC lento: não segura o aviso da ligação
+  else notify(who || number);
   if (incoming && wpPrefs().autoAnswer) setTimeout(() => WP.session === session && wp$("wp-answer").click(), 800);
   // não espera a coleta de rede (ICE) terminar: em algumas redes ela trava e a ligação nunca sai
   let iceTimer;

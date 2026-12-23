@@ -25,8 +25,6 @@ import android.view.WindowManager;
 import android.webkit.JavascriptInterface;
 import android.webkit.PermissionRequest;
 import android.webkit.SslErrorHandler;
-import android.webkit.WebResourceRequest;
-import android.webkit.WebResourceResponse;
 import android.webkit.WebChromeClient;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
@@ -36,9 +34,7 @@ import android.widget.EditText;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 
-import java.io.InputStream;
 import java.security.MessageDigest;
-import java.util.HashMap;
 
 /** UPDOWN Webphone: abre o /webphone do servidor PABX num WebView do sistema (não depende do app Chrome). */
 public class MainActivity extends Activity {
@@ -46,8 +42,6 @@ public class MainActivity extends Activity {
     static final int CALL_NOTIFICATION = 2;
     static final String[] MEDIA = {Manifest.permission.RECORD_AUDIO, Manifest.permission.CAMERA};
     static final String POST_NOTIFICATIONS = "android.permission.POST_NOTIFICATIONS"; // Android 13+
-    /** Webphone embutido no APK (assets/web) para usar com outros PABX, sem servidor UPDOWN. */
-    static final String LOCAL = "https://appassets.updown";
 
     private SharedPreferences prefs;
     private WebView web;
@@ -65,7 +59,7 @@ public class MainActivity extends Activity {
         else if (Build.VERSION.SDK_INT >= 23 && !hasMedia()) requestPermissions(MEDIA, 1);
         startService(new Intent(this, KeepAliveService.class));
         askBatteryExemption();
-        if ((server().isEmpty() && !local()) || getIntent().getBooleanExtra("setup", false)) showSetup(null);
+        if (server().isEmpty() || getIntent().getBooleanExtra("setup", false)) showSetup(null);
         else showWebphone();
     }
 
@@ -76,7 +70,6 @@ public class MainActivity extends Activity {
     }
 
     private String server() { return prefs.getString("server", ""); }
-    private boolean local() { return prefs.getBoolean("local", false); }
 
     private boolean hasMedia() {
         if (Build.VERSION.SDK_INT < 23) return true;
@@ -147,16 +140,7 @@ public class MainActivity extends Activity {
         box.addView(title);
         box.addView(sub);
         box.addView(input);
-        Button other = new Button(this);
-        other.setText("Usar com outro PABX (conta SIP)");
-        other.setOnClickListener(new android.view.View.OnClickListener() {
-            @Override public void onClick(android.view.View v) {
-                prefs.edit().putBoolean("local", true).apply();
-                showWebphone();
-            }
-        });
         box.addView(go);
-        box.addView(other);
         box.addView(err);
         setContentView(box);
     }
@@ -187,12 +171,6 @@ public class MainActivity extends Activity {
             }
         });
         web.setWebViewClient(new WebViewClient() {
-            @Override public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest req) {
-                Uri u = req.getUrl();
-                if (!"appassets.updown".equals(u.getHost())) return null;
-                return asset(u.getPath());
-            }
-
             @Override public void onReceivedSslError(WebView view, final SslErrorHandler handler, SslError error) {
                 if (!sameHost(error.getUrl())) { handler.cancel(); return; }
                 final String fp = fingerprint(error.getCertificate());
@@ -224,33 +202,10 @@ public class MainActivity extends Activity {
             }
         });
         setContentView(web);
-        web.loadUrl((local() ? LOCAL : server()) + "/webphone");
-    }
-
-    static final HashMap<String, String> MIME = new HashMap<String, String>();
-    static {
-        MIME.put("html", "text/html"); MIME.put("js", "text/javascript"); MIME.put("css", "text/css");
-        MIME.put("png", "image/png"); MIME.put("svg", "image/svg+xml"); MIME.put("json", "application/json");
-        MIME.put("webmanifest", "application/manifest+json");
-    }
-
-    /** Mapeia https://appassets.updown/... para os arquivos do webphone dentro do APK. */
-    private WebResourceResponse asset(String path) {
-        if (path == null || path.equals("/") || path.equals("/webphone")) path = "/index.html";
-        else if (path.startsWith("/static/")) path = path.substring("/static".length());
-        if (path.startsWith("/api/") || path.contains("..")) return new WebResourceResponse("text/plain", "utf-8", 404, "Not Found", null, null);
-        try {
-            InputStream in = getAssets().open("web" + path);
-            String ext = path.substring(path.lastIndexOf('.') + 1);
-            String mime = MIME.containsKey(ext) ? MIME.get(ext) : "application/octet-stream";
-            return new WebResourceResponse(mime, "utf-8", in);
-        } catch (Exception e) {
-            return new WebResourceResponse("text/plain", "utf-8", 404, "Not Found", null, null);
-        }
+        web.loadUrl(server() + "/webphone");
     }
 
     private boolean sameHost(String url) {
-        if (url != null && url.startsWith(LOCAL)) return local();
         Uri a = Uri.parse(url), b = Uri.parse(server());
         return a.getHost() != null && a.getHost().equalsIgnoreCase(b.getHost()) && a.getPort() == b.getPort();
     }

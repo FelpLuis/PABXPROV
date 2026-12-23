@@ -14,7 +14,7 @@ from sqlalchemy.orm import Session
 
 from .config import get_settings
 from .db import get_db
-from .models import User
+from .models import AppSession, User
 
 _ITERATIONS = 240_000
 oauth2_scheme = OAuth2PasswordBearer(tokenUrl="/api/auth/login")
@@ -59,35 +59,34 @@ def ip_allowed(host: str | None) -> bool:
 
 
 def user_from_token(token: str, db: Session) -> User | None:
+    """Usuário ativo do token; token de sessão do app (sid) só vale enquanto a sessão não for revogada."""
     try:
         payload = jwt.decode(token, get_settings().secret_key, algorithms=["HS256"])
         user = db.get(User, int(payload["sub"]))
-    except (jwt.PyJWTError, KeyError, ValueError):
+        sid = payload.get("sid")
+        if sid is not None:
+            sess = db.get(AppSession, int(sid))
+            if not sess or not user or sess.user_id != user.id:
+                return None
+    except (jwt.PyJWTError, KeyError, ValueError, TypeError):
         return None
     return user if user and user.active else None
 
 
-def create_token(user: User) -> str:
+def create_token(user: User, sid: int | None = None) -> str:
     settings = get_settings()
-    payload = {
-        "sub": str(user.id),
-        "role": user.role,
-        "tenant_id": user.tenant_id,
-        "exp": datetime.now(timezone.utc) + timedelta(minutes=settings.token_expire_minutes),
-    }
+    payload = {"sub": str(user.id), "role": user.role, "tenant_id": user.tenant_id}
+    if sid is None:
+        payload["exp"] = datetime.now(timezone.utc) + timedelta(minutes=settings.token_expire_minutes)
+    else:
+        payload["sid"] = sid  # sem prazo: vale até o administrador revogar
     return jwt.encode(payload, settings.secret_key, algorithm="HS256")
 
 
 def get_current_user(token: str = Depends(oauth2_scheme), db: Session = Depends(get_db)) -> User:
-    cred_error = HTTPException(status.HTTP_401_UNAUTHORIZED, "Credenciais inválidas", {"WWW-Authenticate": "Bearer"})
-    try:
-        payload = jwt.decode(token, get_settings().secret_key, algorithms=["HS256"])
-        user_id = int(payload["sub"])
-    except (jwt.PyJWTError, KeyError, ValueError):
-        raise cred_error from None
-    user = db.get(User, user_id)
-    if not user or not user.active:
-        raise cred_error
+    user = user_from_token(token, db)
+    if not user:
+        raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Credenciais inválidas", {"WWW-Authenticate": "Bearer"})
     return user
 
 

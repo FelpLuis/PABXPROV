@@ -16,7 +16,6 @@ const isAdmin = () => ["superadmin", "admin"].includes(state.user?.role);
 const isSupervisor = () => ["superadmin", "admin", "supervisor"].includes(state.user?.role);
 const WP_ONLY = location.pathname.replace(/\/$/, "") === "/webphone"; // webphone em janela própria / app
 // webphone embutido nos apps Windows/Android para usar com outros PABX (sem servidor UPDOWN)
-const WP_LOCAL = location.protocol === "app:" || location.hostname === "appassets.updown";
 const ic = (name, cls = "") => `<svg class="icon ${cls}" aria-hidden="true"><use href="#i-${name}"/></svg>`;
 const ROLE_LABEL = { superadmin: "Revendedor", admin: "Administrador", supervisor: "Supervisor", agent: "Agente" };
 
@@ -116,7 +115,8 @@ async function guard(fn) {
 async function login(ev) {
   ev.preventDefault();
   const form = new FormData(ev.target);
-  const res = await fetch("/api/auth/login", { method: "POST", body: new URLSearchParams(form) });
+  // app do Windows: login sem prazo, só sai quando o administrador clica em "Revogar acesso" (Usuários)
+  const res = await fetch(`/api/auth/login${window.PabxNative?.frameless ? "?persist=true" : ""}`, { method: "POST", body: new URLSearchParams(form) });
   const data = await res.json().catch(() => ({}));
   if (!res.ok) { $("#login-error").textContent = data.detail || "Falha no login"; return; }
   state.token = data.access_token;
@@ -130,6 +130,7 @@ function logout() {
   localStorage.removeItem("pabx_token");
   localStorage.removeItem("pabx_user");
   if (window.wpStop) wpStop();
+  clearInterval(state.revokeTimer);
   state.token = null; state.user = null;
   closeTour();
   $("#app-view").classList.add("hidden");
@@ -385,8 +386,9 @@ function bindLive(el) {
   })));
   el.querySelectorAll("[data-spy]").forEach((b) => (b.onclick = () => {
     formModal("Monitorar chamada", [
-      { name: "supervisor_extension", label: "Seu ramal (vai tocar)", required: true },
-      { name: "mode", label: "Modo", type: "select", options: [["listen", "Só escutar"], ["whisper", "Sussurrar ao agente"], ["barge", "Entrar na conversa"]] },
+      { name: "supervisor_extension", label: "Ramal que vai tocar (em branco = o seu)", placeholder: "o ramal vinculado ao seu usuário" },
+      { name: "mode", label: "Modo", type: "select", options: [["listen", "Só escutar"], ["whisper", "Sussurrar ao agente"], ["barge", "Entrar na conversa"]],
+        help: "Atalho pelo seu telefone ou webphone: *5 + ramal escuta, *6 + ramal sussurra, *7 + ramal entra na conversa." },
     ], {}, async (d) => {
       await api("POST", "/live/spy", { ...d, channel: b.dataset.spy });
       toast("Seu ramal vai tocar");
@@ -622,10 +624,27 @@ pages.intercoms = async (el) => {
     ],
     defaults: { auth_mode: "register", dtmf_mode: "info", video: true },
     beforeSave: (d) => { if (!d.secret) delete d.secret; return d; },
-    extraActions: (r) => `<button class="btn small" data-icsip="${r.id}">${ic("key", "sm")}Configurar porteiro</button>`,
+    extraActions: (r) => `<button class="btn small" data-icsip="${r.id}">${ic("key", "sm")}Configurar porteiro</button><button class="btn small" data-ichttp="${r.id}" title="Abrir a porta pela API HTTP do porteiro (ex.: Hikvision)">${ic("door", "sm")}Abertura HTTP</button>`,
     empty: ["Nenhum interfone", "Cadastre os porteiros IP das portarias para chamarem os ramais."],
   });
   const { rows } = await page(el);
+  // Abertura pela API HTTP do porteiro (Hikvision ISAPI): o servidor faz o pedido, então o endereço tem que ser
+  // alcançável pela nuvem (redirecionamento de porta só para o IP do servidor, ou VPN)
+  el.querySelectorAll("[data-ichttp]").forEach((b) => (b.onclick = () => guard(async () => {
+    const r = rows.find((x) => x.id === Number(b.dataset.ichttp));
+    const cur = await api("GET", `/intercoms/${r.id}/http`);
+    formModal(`Abertura HTTP · ${r.number} ${r.name}`, [
+      { name: "url", label: "Endereço de abertura (vazio = desativar)", placeholder: "http://IP-externo:porta/ISAPI/AccessControl/RemoteControl/door/1",
+        help: "Hikvision: /ISAPI/AccessControl/RemoteControl/door/1 (porta 1). O servidor do PABX precisa alcançar este endereço." },
+      { name: "username", label: "Usuário do porteiro", placeholder: "admin" },
+      { name: "password", label: "Senha do porteiro", type: "password", help: cur ? "Vazio = manter a atual" : "" },
+    ], cur || {}, async (d) => {
+      const url = (d.url || "").trim();
+      if (!url) { if (cur) await api("DELETE", `/intercoms/${r.id}/http`); toast("Abertura HTTP desativada"); return; }
+      await api("PUT", `/intercoms/${r.id}/http`, { url, username: (d.username || "").trim(), password: d.password || "" });
+      toast("Abertura HTTP salva: o botão Abrir porta do webphone passa a usar a API do porteiro");
+    });
+  })));
   el.querySelectorAll("[data-icsip]").forEach((b) => (b.onclick = () => guard(async () => {
     const r = { ...rows.find((x) => x.id === Number(b.dataset.icsip)) };
     const s = await api("GET", "/system/status", undefined, { tenant: false });
@@ -921,7 +940,8 @@ async function showContacts(cid, status = "") {
   openModal(`Contatos da campanha #${cid}`, `
     <div class="filters">
       <label>Status<select data-status><option value="">Todos</option>${Object.entries(CONTACT_STATUS).map(([k, l]) => `<option value="${k}" ${status === k ? "selected" : ""}>${l}</option>`).join("")}</select></label>
-      ${isSupervisor() ? `<label>Importar CSV (nome;telefone;telefone2;documento;valor)<input type="file" accept=".csv" data-csv></label>` : ""}
+      ${isSupervisor() ? `<label>Importar CSV (nome;telefone;telefone2;documento;valor ou relatório de boletos do IXC)<input type="file" accept=".csv" data-csv></label>
+        <button class="btn" data-mailing title="Sem acentos, pontos e traços; telefones e CPF só com números">${ic("download")}Exportar mailing (Erasoft)</button>` : ""}
     </div>
     <p class="muted">${data.total} contato(s) — mostrando até 200</p>
     ${table([
@@ -934,6 +954,12 @@ async function showContacts(cid, status = "") {
       { label: "Última ligação", render: (c) => fmtDate(c.last_call_at) },
     ], data.items)}`, (body) => {
     $("[data-status]", body).onchange = (ev) => showContacts(cid, ev.target.value);
+    const mail = $("[data-mailing]", body);
+    if (mail) mail.onclick = () => guard(async () => {
+      const res = await api("GET", `/campaigns/${cid}/contacts/mailing.csv`, undefined, { raw: true });
+      const a = Object.assign(document.createElement("a"), { href: URL.createObjectURL(await res.blob()), download: `mailing-${cid}.csv` });
+      a.click();
+    });
     const csv = $("[data-csv]", body);
     if (csv) csv.onchange = () => guard(async () => {
       const fd = new FormData();
@@ -997,25 +1023,46 @@ pages.users = async (el) => {
     { name: "role", label: "Perfil", type: "select", options: roles },
     { name: "extension_id", label: "Ramal do usuário", type: "select", numeric: true, options: () => [["", "—"], ...extOptions()] },
     { name: "active", label: "Ativo", type: "checkbox", default: true },
+    // conta do usuário em outro PABX (ex.: Erasoft): o app só faz login e já entra nela, sem configurar nada
+    { name: "gw_domain", label: "PABX externo: domínio SIP (opcional)", placeholder: "pabx.empresa.com.br ou pabx.empresa.com.br:5060",
+      help: "Preencha só se o webphone deste usuário deve usar outro PABX (ex.: Erasoft) em vez do ramal UPDOWN. Vazio = sem PABX externo." },
+    { name: "gw_username", label: "PABX externo: usuário/ramal" },
+    { name: "gw_auth_username", label: "PABX externo: usuário de autenticação", help: "Só se for diferente do usuário" },
+    { name: "gw_password", label: "PABX externo: senha", type: "password", help: "Vazio = manter (ao editar)" },
   ];
   el.innerHTML = `${pageHead("Usuários do painel", "Quem acessa o painel e com qual perfil", `<button class="btn primary" data-new>${ic("plus")}Novo usuário</button>`)}
     ${table([
       { label: "Nome", key: "name" }, { label: "E-mail", key: "email" },
       { label: "Perfil", render: (r) => esc(Object.fromEntries(roles)[r.role] || r.role) },
       { label: "Ativo", render: (r) => yesNo(r.active) },
-    ], rows, (r) => editBtns(r.id))}`;
-  const save = async (d, id) => {
+    ], rows, (r) => `<button class="btn small" data-revoke="${r.id}" title="Desloga o usuário do webphone do Windows">${ic("logout", "sm")}Revogar acesso</button>${editBtns(r.id)}`)}`;
+  el.querySelectorAll("[data-revoke]").forEach((b) => (b.onclick = () => guard(async () => {
+    if (!confirm("Revogar o acesso deste usuário? O webphone do Windows dele volta para a tela de login.")) return;
+    const r = await api("POST", `/users/${b.dataset.revoke}/revoke`, undefined, { tenant: false });
+    toast(r.revoked ? `Acesso revogado (${r.revoked} login${r.revoked > 1 ? "s" : ""} encerrado${r.revoked > 1 ? "s" : ""})` : "Nenhum login ativo no app do Windows");
+  })));
+  const save = async (d, id, hadGw) => {
+    const t = (k) => (d[k] || "").trim();
+    const gw = { domain: t("gw_domain"), username: t("gw_username"), auth_username: t("gw_auth_username") || null, password: d.gw_password || "" };
+    ["gw_domain", "gw_username", "gw_auth_username", "gw_password"].forEach((k) => delete d[k]);
+    const [, host, port] = gw.domain.match(/^([A-Za-z0-9.-]+)(?::(\d+))?$/) || [];
+    if (gw.domain && (!host || !gw.username)) throw new Error("PABX externo: informe o domínio (servidor ou servidor:porta) e o usuário");
     d.tenant_id = d.role === "superadmin" ? null : (isSuper() ? state.tenantId : state.user.tenant_id);
     if (!d.password) delete d.password;
-    await api(id ? "PUT" : "POST", id ? `/users/${id}` : "/users", d, { tenant: false });
+    const u = await api(id ? "PUT" : "POST", id ? `/users/${id}` : "/users", d, { tenant: false });
+    if (host) await api("PUT", `/users/${u.id}/gateway`, { host, port: Number(port || 5060), username: gw.username, auth_username: gw.auth_username, password: gw.password }, { tenant: false });
+    else if (hadGw) await api("DELETE", `/users/${u.id}/gateway`, undefined, { tenant: false });
     toast("Usuário salvo");
     render();
   };
   $("[data-new]", el).onclick = () => formModal("Novo usuário", fields, {}, (d) => save(d));
-  el.querySelectorAll("[data-edit]").forEach((b) => (b.onclick = () => {
+  el.querySelectorAll("[data-edit]").forEach((b) => (b.onclick = () => guard(async () => {
     const row = rows.find((r) => r.id === Number(b.dataset.edit));
-    formModal("Editar usuário", fields, row, (d) => save(d, row.id));
-  }));
+    const g = await api("GET", `/users/${row.id}/gateway`, undefined, { tenant: false });
+    const vals = { ...row, gw_domain: g ? (g.port === 5060 ? g.host : `${g.host}:${g.port}`) : "", gw_username: g?.username || "", gw_auth_username: g?.auth_username || "" };
+    formModal("Editar usuário", fields, vals, (d) => save(d, row.id, !!g),
+      g ? `<p class="help">PABX externo: registro ${esc(g.status)}</p>` : "");
+  })));
   el.querySelectorAll("[data-del]").forEach((b) => (b.onclick = () => guard(async () => {
     if (!confirm("Excluir usuário?")) return;
     await api("DELETE", `/users/${b.dataset.del}`, undefined, { tenant: false });
@@ -1108,7 +1155,7 @@ const TOURS = {
   ],
   live: [
     ["[data-c2c]", "Ligar pelo painel", "Click-to-call: o seu ramal toca e, ao atender, o número é discado."],
-    [".page .card", "Chamadas em curso", "Supervisores podem escutar, sussurrar, entrar na ligação ou desligar."],
+    [".page .card", "Chamadas em curso", "Supervisores podem escutar, sussurrar, entrar na ligação ou desligar. Pelo telefone/webphone: *5 + ramal escuta, *6 sussurra, *7 entra."],
     [".ext-grid", "Presença dos ramais", "Veja em tempo real quem está livre, em ligação ou offline."],
   ],
   calls: [
@@ -1407,18 +1454,8 @@ async function refreshStatus() {
   } catch { /* ignora */ }
 }
 
-// Webphone com conta SIP de outro PABX: funciona sem login no painel UPDOWN (só na janela/app /webphone)
-const hasCustomSip = () => { try { const a = JSON.parse(localStorage.getItem("pabx_wp_account") || "{}"); return a.mode === "custom" && !!a.ws && !!a.user; } catch { return false; } };
-function wpGuest() {
-  $("#login-view").classList.add("hidden");
-  $("#app-view").classList.remove("hidden");
-  document.body.classList.add("wp-only", "wp-guest");
-  document.title = `Webphone · ${state.branding.company_name}`;
-}
-
 async function boot() {
   if (!state.token || !state.user) {
-    if (WP_ONLY && (hasCustomSip() || WP_LOCAL)) return wpGuest();
     logout();
     return;
   }
@@ -1431,6 +1468,9 @@ async function boot() {
     document.body.classList.add("wp-only");
     document.title = `Webphone · ${state.branding.company_name}`;
     if (window.wpStart) wpStart();
+    // app do Windows fica logado: confere a cada minuto se o administrador revogou o acesso (401 -> tela de login)
+    clearInterval(state.revokeTimer);
+    if (window.PabxNative?.frameless) state.revokeTimer = setInterval(() => api("GET", "/auth/me", undefined, { tenant: false }).catch(() => {}), 60000);
     return;
   }
   await guard(loadTenants);
@@ -1442,15 +1482,6 @@ async function boot() {
 }
 
 $("#login-form").onsubmit = login;
-if (WP_ONLY) {
-  $("#wp-guest").classList.remove("hidden");
-  $("#wp-guest").onclick = () => {
-    wpGuest();
-    wpTab("settings");
-    $("#wp-settings").elements.mode.value = "custom";
-    $("#wp-settings").classList.add("is-custom");
-  };
-}
 $("#logout").onclick = logout;
 $("#modal-close").onclick = closeModal;
 $("#modal").addEventListener("click", (ev) => { if (ev.target.id === "modal") closeModal(); });
@@ -1477,4 +1508,4 @@ loadBranding();
 boot();
 
 // app instalável (PWA); com certificado autoassinado o navegador recusa o service worker e segue como site
-if ("serviceWorker" in navigator && !WP_LOCAL) navigator.serviceWorker.register("/sw.js").catch(() => {});
+if ("serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js").catch(() => {});

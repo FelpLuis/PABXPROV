@@ -233,7 +233,7 @@ def test_intercom_virtual_trunk(client, admin):
     assert "match=192.168.0.50" in pjsip and "dtmf_mode=info" in pjsip
     reg = pjsip.split(f"[{sip_user}]")  # porteiro com registro: endpoint/aor/auth com o nome do usuário numérico
     assert "context=from-intercom-acme" in reg[1] and f"aors={sip_user}" in reg[1] and f"username={sip_user}" in "".join(reg[1:4])
-    assert "[from-intercom-acme]" in dp and "exten => _[*0-9].,1,Set(__PABX_TENANT=acme)" in dp
+    assert "[from-intercom-acme]" in dp and "exten => _[*#+0-9a-zA-Z]!,1,Set(__PABX_TENANT=acme)" in dp and "DIALPLAN_EXISTS(t-acme,${EXTEN},1)} & \"${EXTEN}\" != \"${PABX_IC}\"" in dp
     assert "Goto(ic-default-acme-${PABX_IC},s,1)" in dp
     assert "[ic-default-acme-9000]\nexten => s,1,Goto(t-acme,1001,1)" in dp
     assert "exten => 9000,1,NoOp(Interfone 9000)" in dp and f"Gosub(sub-ext,s,1({sip_user},30))" in dp
@@ -259,7 +259,7 @@ def test_webphone(client, admin, tenant):
     cfg = client.get("/api/webphone/config", headers=admin).json()
     senha = client.get(f"/api/extensions/{ext['id']}/provisioning", headers=admin).json()["senha"]
     assert cfg["username"] == "acme_1001w" and cfg["password"] == senha
-    assert cfg["intercoms"] == [{"number": "9000", "name": "Portão", "door_code": "*1"}]
+    assert cfg["intercoms"] == [{"number": "9000", "name": "Portão", "door_code": "*1", "http": False}]
 
     pjsip = (TMP / "conf" / "pjsip_pabx.conf").read_text()
     dp = (TMP / "conf" / "extensions_pabx.conf").read_text()
@@ -424,3 +424,161 @@ def test_live_snapshot_shares_ami_lists(client, admin, tenant, monkeypatch):
 def test_static_revalidated(client):
     assert client.get("/static/styles.css").headers["cache-control"] == "no-cache"
     assert client.get("/webphone").headers["cache-control"] == "no-cache"
+
+
+def test_webphone_gateway_other_pbx_without_websocket(client, admin, root):
+    from .conftest import TMP
+
+    assert client.get("/api/webphone/gateway", headers=admin).json() is None
+    # o administrador cadastra a conta do PABX externo no usuário (painel); o próprio usuário não configura nada
+    uid = client.get("/api/auth/me", headers=admin).json()["id"]
+    url = f"/api/users/{uid}/gateway"
+    body = {"host": "pabx.erasoft.local", "username": "206", "password": "s;e@cr#t"}
+    assert client.put("/api/webphone/gateway", json=body, headers=admin).status_code == 405  # configuração manual saiu do app
+    assert client.put(url, json={**body, "password": ""}, headers=admin).status_code == 400  # 1ª vez exige senha
+    assert client.put(url, json={**body, "password": "a\nb"}, headers=admin).status_code == 422  # sem quebra de linha
+    out = client.put(url, json=body, headers=admin).json()
+    assert out["username"] == "206" and "password" not in out and "sip_password" not in out
+    # salvar de novo sem senha mantém a atual
+    client.put(url, json={**body, "password": "", "port": 5070}, headers=admin)
+    gw = client.get("/api/webphone/gateway", headers=admin).json()  # o webphone do usuário puxa ao entrar
+    assert gw["sip_username"] == "gw_1w" and gw["sip_password"] and gw["port"] == 5070
+
+    pjsip = (TMP / "conf" / "pjsip_pabx.conf").read_text()
+    dp = (TMP / "conf" / "extensions_pabx.conf").read_text()
+    assert r"password=s\;e@cr#t" in pjsip  # ';' escapado: não vira comentário
+    assert "server_uri=sip:pabx.erasoft.local:5070" in pjsip and "client_uri=sip:206@pabx.erasoft.local:5070" in pjsip
+    assert "webrtc=yes" in pjsip.split("[gw_1w]")[1]
+    assert "Dial(PJSIP/${EXTEN}@gw_1,120)" in dp and "Gosub(sub-ext,s,1(gw_1w,60))" in dp
+    # porteiro e ramal UPDOWN do usuário continuam chegando no webphone do modo "outro PABX"
+    ext = client.post("/api/extensions", json={"number": "1003", "name": "Luis"}, headers=admin).json()
+    client.post("/api/intercoms", json={"number": "9000", "name": "Portão", "door_code": "*1"}, headers=admin)
+    me = client.get("/api/auth/me", headers=admin).json()
+    client.put(f"/api/users/{me['id']}", json={**me, "extension_id": ext["id"]}, headers=admin)
+    dp = (TMP / "conf" / "extensions_pabx.conf").read_text()
+    assert "Gosub(sub-ext,s,1(acme_1003,30,acme_1003w,gw_1w))" in dp and "exten => 9000,1,Goto(t-acme,9000,1)" in dp
+    assert client.get("/api/webphone/gateway", headers=admin).json()["intercoms"][0]["door_code"] == "*1"
+    # ligações pelo Erasoft gravam (empresa e ramal com gravação) e entram como entrada/saída
+    assert " same => n,Gosub(sub-record-if,s,1(acme,1))" in dp and "Transfer(PJSIP/sip:${EXTEN}@pabx.erasoft.local:5070)" in dp
+    from app.asterisk.service import infer_direction
+    assert infer_direction("PJSIP/gw_1-0000000a", "PJSIP/gw_1w-0000000b", None) == "inbound"
+    assert infer_direction("PJSIP/gw_1w-0000000b", "PJSIP/gw_1-0000000c", None) == "outbound"
+    assert infer_direction("PJSIP/acme_1003-0000000d", "PJSIP/gw_1w-0000000e", None) == "internal"
+    # admin com ramal escuta por código, inclusive pelo webphone no outro PABX
+    assert "exten => *5206,1,Gosub(sub-spy,s,1(:acme_1003:acme_1003w:gw_1w:,PJSIP/gw_1w,qES))" in dp  # número no Erasoft
+    assert "exten => *51003,1,Gosub(sub-spy,s,1(:acme_1003:acme_1003w:gw_1w:,PJSIP/acme_1003:PJSIP/acme_1003w:PJSIP/gw_1w,qES))" in dp
+    assert "exten => _*[567]X.,1,GotoIf(${DIALPLAN_EXISTS(t-acme,${EXTEN},1)}?t-acme,${EXTEN},1)" in dp
+    # cada usuário só vê a própria conta
+    assert client.get("/api/webphone/gateway", headers=root).json() is None
+    # monitoria alcança a ligação de quem usa o outro PABX (sem Asterisk no teste: passa a checagem e dá 503)
+    assert client.post("/api/live/spy", json={"channel": "PJSIP/gw_1w-0000000a"}, headers=admin).status_code == 503
+    assert client.post("/api/live/spy", json={"channel": "PJSIP/gw_99w-0000000a"}, headers=admin).status_code == 403
+    assert client.put(f"/api/users/{uid}/gateway", json=body, headers=root).status_code == 200  # superadmin também cadastra
+    assert client.delete(url, headers=admin).status_code == 204
+    assert client.get("/api/webphone/gateway", headers=admin).json() is None
+    assert "gw_1" not in (TMP / "conf" / "pjsip_pabx.conf").read_text()
+
+
+def test_desktop_login_persists_until_revoked(client, admin, tenant):
+    import jwt as pyjwt
+
+    r = client.post("/api/users", json={"name": "Op", "email": "op@acme.com", "password": "op123456", "role": "agent", "tenant_id": tenant["id"]}, headers=admin)
+    uid = r.json()["id"]
+    tok = client.post("/api/auth/login?persist=true", data={"username": "op@acme.com", "password": "op123456"}).json()["access_token"]
+    assert "exp" not in pyjwt.decode(tok, options={"verify_signature": False})  # não expira
+    h = {"Authorization": f"Bearer {tok}"}
+    assert client.get("/api/auth/me", headers=h).status_code == 200
+    assert client.post(f"/api/users/{uid}/revoke", headers=h).status_code == 403  # agente não revoga
+    assert client.post(f"/api/users/{uid}/revoke", headers=admin).json() == {"revoked": 1}
+    assert client.get("/api/auth/me", headers=h).status_code == 401
+    assert client.get(f"/api/calls/1/recording?token={tok}").status_code == 401
+
+
+def test_intercom_http_door_open(client, admin, monkeypatch):
+    """Abrir porta pela API HTTP do porteiro (Hikvision ISAPI, autenticação digest), feito pelo servidor."""
+    import hashlib
+    import threading
+    from http.server import BaseHTTPRequestHandler, HTTPServer
+
+    from app.routers import webphone as wpr
+
+    got = []
+
+    class Hik(BaseHTTPRequestHandler):
+        def do_PUT(self):  # noqa: N802
+            body = self.rfile.read(int(self.headers.get("Content-Length", 0)))
+            auth = self.headers.get("Authorization", "")
+            if not auth.startswith("Digest"):
+                self.send_response(401)
+                self.send_header("WWW-Authenticate", 'Digest realm="DS", nonce="abc", qop="auth"')
+                self.end_headers()
+                return
+            f = dict(p.strip().split("=", 1) for p in auth[7:].split(","))
+            f = {k: v.strip('"') for k, v in f.items()}
+            md5 = lambda s: hashlib.md5(s.encode()).hexdigest()  # noqa: E731
+            ha1, ha2 = md5(f"admin:DS:s3nh@"), md5(f"PUT:{self.path}")
+            ok = f["response"] == md5(f"{ha1}:abc:{f['nc']}:{f['cnonce']}:auth:{ha2}")
+            got.append((ok, self.path, body))
+            self.send_response(200 if ok else 401)
+            self.end_headers()
+
+        def log_message(self, *a):
+            pass
+
+    srv = HTTPServer(("127.0.0.1", 0), Hik)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    url = f"http://127.0.0.1:{srv.server_port}/ISAPI/AccessControl/RemoteControl/door/1"
+
+    ic = client.post("/api/intercoms", json={"number": "9004", "name": "Garagem"}, headers=admin).json()
+    assert client.put(f"/api/intercoms/{ic['id']}/http", json={"url": url, "username": "admin"}, headers=admin).status_code == 422
+    r = client.put(f"/api/intercoms/{ic['id']}/http", json={"url": url, "username": "admin", "password": "s3nh@"}, headers=admin)
+    assert r.status_code == 200 and "password" not in r.json()
+    assert client.get(f"/api/intercoms/{ic['id']}/http", headers=admin).json() == {"url": url, "username": "admin"}
+
+    assert client.post("/api/webphone/door/9004", headers=admin).status_code == 422  # loopback bloqueado
+    monkeypatch.setattr(wpr, "_blocked_host", lambda host: False)
+    assert client.post("/api/webphone/door/9004", headers=admin).json() == {"ok": True}
+    assert got[-1][0] and got[-1][1] == "/ISAPI/AccessControl/RemoteControl/door/1" and b"<cmd>open</cmd>" in got[-1][2]
+
+    # app Windows na rede local: o servidor só assina o digest, sem devolver a senha
+    s = client.post("/api/webphone/door/9004/sign", json={}, headers=admin).json()
+    assert s == {"url": url, "body": wpr.HIK_OPEN}
+    import httpx
+    first = httpx.put(url, content=s["body"])
+    a = client.post("/api/webphone/door/9004/sign", json={"challenge": first.headers["www-authenticate"]}, headers=admin).json()
+    assert "s3nh@" not in str(a)
+    assert httpx.put(url, content=s["body"], headers={"Authorization": a["authorization"]}).status_code == 200 and got[-1][0]
+    assert client.post("/api/webphone/door/9004/sign", json={"challenge": "Basic realm=x"}, headers=admin).status_code == 422
+
+    # senha errada: mensagem clara
+    client.put(f"/api/intercoms/{ic['id']}/http", json={"url": url, "username": "admin", "password": "errada"}, headers=admin)
+    r = client.post("/api/webphone/door/9004", headers=admin)
+    assert r.status_code == 502 and "recusou" in r.json()["detail"]
+    srv.shutdown()
+
+    assert client.delete(f"/api/intercoms/{ic['id']}/http", headers=admin).status_code == 204
+    assert client.post("/api/webphone/door/9004", headers=admin).status_code == 404
+
+
+def test_webphone_transfer_directory(client, admin):
+    """Ao transferir, o webphone lista os colegas com o ramal no PABX externo (sem o próprio usuário e sem senha)."""
+    me = client.get("/api/auth/me", headers=admin).json()
+    ana = client.post("/api/users", json={"name": "Ana", "email": "ana@acme.com", "password": "ana12345", "role": "agent",
+                                          "tenant_id": me["tenant_id"]}, headers=admin).json()
+    client.post("/api/users", json={"name": "Bruno", "email": "bruno@acme.com", "password": "bru12345", "role": "agent",
+                                    "tenant_id": me["tenant_id"]}, headers=admin)  # sem ramal externo: fora da lista
+    gw = {"host": "pabx.erasoft.local", "password": "x1"}
+    client.put(f"/api/users/{me['id']}/gateway", json={**gw, "username": "206"}, headers=admin)
+    client.put(f"/api/users/{ana['id']}/gateway", json={**gw, "username": "207"}, headers=admin)
+    assert client.get("/api/webphone/directory", headers=admin).json() == [
+        {"queue": "Outros", "number": None, "mine": False, "users": [{"name": "Ana", "ext": "207"}]}]
+    # agrupa pelas filas: ramal externo = número do ramal interno membro da fila; o setor de quem transfere vem primeiro
+    caio = client.post("/api/users", json={"name": "Caio", "email": "caio@acme.com", "password": "cai12345", "role": "agent",
+                                           "tenant_id": me["tenant_id"]}, headers=admin).json()
+    client.put(f"/api/users/{caio['id']}/gateway", json={**gw, "username": "208"}, headers=admin)
+    e = {n: client.post("/api/extensions", json={"number": n, "name": n}, headers=admin).json()["id"] for n in ("206", "207", "208")}
+    client.post("/api/queues", json={"number": "800", "name": "Financeiro", "member_extension_ids": [e["207"]]}, headers=admin)
+    client.post("/api/queues", json={"number": "801", "name": "Suporte", "member_extension_ids": [e["206"], e["208"]]}, headers=admin)
+    out = client.get("/api/webphone/directory", headers=admin).json()
+    assert [(g["queue"], g["mine"], [u["name"] for u in g["users"]]) for g in out] == [
+        ("Suporte", True, ["Caio"]), ("Financeiro", False, ["Ana"])]

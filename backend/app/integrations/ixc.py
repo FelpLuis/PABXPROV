@@ -147,6 +147,20 @@ class IxcClient:
         rows = data.get("registros") or []
         return rows[0] if rows else None
 
+    def find_client_by_phone(self, phone: str) -> dict | None:
+        """Cliente com este telefone em algum campo; o IXC costuma guardar com máscara: (13) 97425-4993."""
+        p = normalize_phone(phone)
+        if not p:
+            return None
+        masked = f"({p[:2]}) {p[2:-4]}-{p[-4:]}"
+        with self._client() as c:
+            for f in PHONE_FIELDS:
+                for q in (masked, p):
+                    rows = self.list(c, "cliente", f"cliente.{f}", q, rp=1).get("registros") or []
+                    if rows:
+                        return rows[0]
+        return None
+
     def fetch_debtors(self, filters: IxcFilters, today: date | None = None) -> list[Debtor]:
         """Agrupa os títulos vencidos por cliente e busca os telefones de cada um."""
         today = today or date.today()

@@ -17,7 +17,9 @@
         if (window.PabxNative && PabxNative.frameless) document.documentElement.classList.add("wp-frameless");
         document.querySelector('meta[name=viewport]').content = "width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover";
       }
-      var t = localStorage.getItem("pabx_theme") || "dark";
+      // app (/webphone): sem escolha salva, segue o tema do Windows/celular; o painel continua escuro por padrão
+      var t = localStorage.getItem("pabx_theme") || (document.documentElement.classList.contains("wp-app") &&
+        window.matchMedia && matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark");
       document.documentElement.setAttribute("data-theme", t);
       try {
         var b = JSON.parse(localStorage.getItem("pabx_branding") || "null");
@@ -31,8 +33,6 @@
   <link rel="stylesheet" href="/static/styles.css">
 </head>
 <body>
-  <!-- app Windows sem moldura: faixa para arrastar a janela + minimizar/fechar -->
-  <div class="win-bar" aria-hidden="false"><button id="win-min" aria-label="Minimizar" title="Minimizar"><svg class="icon sm"><use href="#i-minus"/></svg></button><button id="win-close" aria-label="Fechar (continua na bandeja)" title="Fechar (continua na bandeja)"><svg class="icon sm"><use href="#i-x"/></svg></button></div>
   <!-- fundo dinâmico: auroras, grade e rede de conexões (canvas) -->
   <div class="bg-fx" aria-hidden="true"><span class="aurora a1"></span><span class="aurora a2"></span><span class="aurora a3"></span><div class="grid-fx"></div><canvas id="bg-net"></canvas></div>
   <div id="login-view" class="login hidden">
@@ -60,7 +60,6 @@
         <label>Senha<input name="password" type="password" required autocomplete="current-password" placeholder="••••••••"></label>
         <button class="btn primary block" type="submit">Entrar</button>
         <p id="login-error" class="error" role="alert"></p>
-        <button type="button" class="btn ghost small hidden" id="wp-guest">Usar o webphone com outro PABX (conta SIP)</button>
         <p class="muted" id="login-support" style="font-size:12px;margin:0"></p>
       </form>
     </section>
@@ -80,6 +79,7 @@
         <div id="tenant-picker"></div>
         <div class="topbar-spacer"></div>
         <div class="topbar-right">
+          <button id="wp-fab" class="wp-fab hidden" aria-label="Abrir webphone" title="Webphone"><svg class="icon"><use href="#i-phone"/></svg></button>
           <span id="ast-status" class="badge" title="Status da central"><span class="dot"></span><span class="label">Central</span></span>
           <button class="btn ghost icon-only" id="tour-btn" aria-label="Ver o tutorial desta página" title="Tutorial desta página"><svg class="icon"><use href="#i-help"/></svg></button>
           <button class="btn ghost icon-only" id="theme-btn" aria-label="Alternar tema claro/escuro"><svg class="icon"><use href="#i-moon"/></svg></button>
@@ -90,17 +90,18 @@
       <section id="page" class="page"></section>
       <!-- Webphone -->
       <div class="brand-slot wp-brand" data-variant="dark"></div>
-      <button id="wp-fab" class="wp-fab hidden" aria-label="Abrir webphone" title="Webphone"><svg class="icon lg"><use href="#i-phone"/></svg></button>
       <div id="wp" class="wp hidden" role="dialog" aria-label="Webphone">
         <div class="wp-head">
           <span id="wp-dot" class="wp-dot" aria-hidden="true"></span>
           <div class="wp-head-text"><b id="wp-me">Webphone</b><span id="wp-status">Desconectado</span></div>
+          <button type="button" class="wp-dnd" id="wp-dnd" role="switch" aria-checked="true" aria-label="Disponível" title="Disponível: clique para Não perturbe"><span></span></button>
           <button class="wp-ibtn" id="wp-popout" aria-label="Abrir em janela própria" title="Abrir em janela própria / instalar como app"><svg class="icon sm"><use href="#i-out"/></svg></button>
           <button class="wp-ibtn" id="wp-close" aria-label="Fechar webphone" title="Fechar"><svg class="icon sm"><use href="#i-x"/></svg></button>
         </div>
         <video id="wp-video" class="wp-video hidden" autoplay playsinline muted></video>
         <audio id="wp-audio" autoplay></audio>
         <div class="wp-call-info"><div id="wp-avatar" class="wp-avatar" aria-hidden="true"></div><div id="wp-peer" class="wp-peer"></div><div id="wp-state" class="wp-state"></div>
+          <div id="wp-client" class="wp-client hidden" aria-live="polite"></div>
           <div id="wp-digits" class="wp-digits hidden" aria-live="polite"></div></div>
         <div class="wp-incall">
           <button class="wp-btn answer hidden" id="wp-answer"><svg class="icon sm"><use href="#i-phone"/></svg>Atender</button>
@@ -108,10 +109,12 @@
           <div class="wp-round">
             <button class="wp-rbtn" id="wp-mute" title="Mudo" aria-label="Mudo"><svg class="icon sm"><use href="#i-mic"/></svg></button>
             <button class="wp-rbtn" id="wp-hold" title="Espera" aria-label="Espera"><svg class="icon sm"><use href="#i-pause"/></svg></button>
-            <button class="wp-rbtn" id="wp-transfer" title="Transferir para o número digitado" aria-label="Transferir"><svg class="icon sm"><use href="#i-out"/></svg></button>
+            <button class="wp-rbtn" id="wp-transfer" title="Transferir" aria-label="Transferir"><svg class="icon sm"><use href="#i-out"/></svg></button>
             <button class="wp-rbtn" id="wp-kp" title="Teclado" aria-label="Teclado"><svg class="icon sm"><use href="#i-grid"/></svg></button>
             <button class="wp-rbtn hangup" id="wp-hangup" title="Desligar" aria-label="Desligar"><svg class="icon sm"><use href="#i-hangup"/></svg></button>
           </div>
+          <div id="wp-xfer" class="wp-xfer"><button class="btn small primary" data-xfer="blind">Transferir</button><button class="btn small" data-xfer="attended" title="Põe esta ligação em espera e liga para o destino; depois você completa ou cancela">Consultar antes</button></div>
+          <div id="wp-consult" class="wp-consult"><span id="wp-consult-state"></span><button class="btn small primary" data-consult="complete">Completar transferência</button><button class="btn small" data-consult="cancel">Cancelar</button></div>
         </div>
         <div class="wp-dial"><input id="wp-number" inputmode="tel" placeholder="Número ou ramal" aria-label="Número" autocomplete="off"><button class="wp-del" id="wp-del" aria-label="Apagar" title="Apagar (duplo clique limpa)"><svg class="icon sm"><use href="#i-backspace"/></svg></button><button class="wp-call-btn" id="wp-call" aria-label="Ligar"><svg class="icon sm"><use href="#i-phone"/></svg></button></div>
         <div class="wp-tabs" role="tablist">
@@ -123,25 +126,21 @@
         <button class="wp-call-big" id="wp-call-big" aria-label="Ligar"><svg class="icon lg"><use href="#i-phone"/></svg></button>
         <div id="wp-history" class="wp-history hidden"></div>
         <form id="wp-settings" class="wp-settings hidden" autocomplete="off">
-          <label>Conta<select name="mode"><option value="updown">PABX UPDOWN (automático)</option><option value="custom">Conta SIP de outro PABX</option></select></label>
-          <div class="wp-custom">
-            <label>Servidor WebSocket <span class="help">(o PABX precisa ter SIP por WebSocket; sem isso, use-o como tronco no PABX UPDOWN)</span><input name="ws" placeholder="wss://pabx.exemplo.com:8089/ws"></label>
-            <label>Domínio SIP<input name="domain" placeholder="pabx.exemplo.com"></label>
-            <div class="wp-2"><label>Usuário<input name="user" placeholder="1001"></label><label>Usuário de autenticação<input name="authUser" placeholder="(igual ao usuário)"></label></div>
-            <div class="wp-2"><label>Senha<input name="password" type="password"></label><label>Nome de exibição<input name="display"></label></div>
-            <label>STUN/TURN <span class="help">(opcional, ex.: stun:stun.l.google.com:19302)</span><input name="ice"></label>
-            <label>DTMF<select name="dtmf"><option value="RFC2833">RFC2833 (padrão)</option><option value="INFO">SIP INFO</option></select></label>
-          </div>
+          <div id="wp-gw-status" class="help"></div>
           <div class="wp-2"><label>Microfone<select name="mic"></select></label><label>Alto-falante<select name="speaker"></select></label></div>
-          <label class="check"><input type="checkbox" name="dnd"> Não perturbe (recusa chamadas)</label>
+          <label>Tema<select name="theme"><option value="light">Claro</option><option value="dark">Escuro</option></select></label>
           <label class="check"><input type="checkbox" name="autoAnswer"> Atender automaticamente</label>
+          <label class="check hidden" id="wp-autostart"><input type="checkbox" name="autostart"> Iniciar junto com o Windows</label>
           <button class="btn primary small">Salvar e reconectar</button>
         </form>
-        <div id="wp-intercoms" class="wp-intercoms"></div>
         <div id="wp-apps" class="wp-apps hidden">Baixar app:
           <a id="wp-app-win" href="/downloads/UPDOWN-Webphone-Setup.exe" download>Windows</a>
           <a id="wp-app-android" href="/downloads/UPDOWN-Webphone.apk" download>Android</a></div>
       </div>
+      <aside id="wp-dir" class="wp-dir" aria-label="Transferir para">
+        <div class="wp-dir-head"><b>Transferir para</b><input id="wp-dir-q" type="search" placeholder="Buscar nome ou ramal" aria-label="Buscar colega" autocomplete="off"></div>
+        <div id="wp-dir-list" class="wp-dir-list"></div>
+      </aside>
     </main>
   </div>
 
@@ -207,6 +206,8 @@
       <symbol id="i-money" viewBox="0 0 24 24"><rect x="2" y="6" width="20" height="12" rx="2"/><circle cx="12" cy="12" r="2.5"/><path d="M6 12h.01M18 12h.01"/></symbol>
     </defs>
   </svg>
+  <!-- app Windows sem moldura (fica no fim: a última região arrastável/não arrastável declarada vence): faixa para arrastar a janela + minimizar/fechar -->
+  <div class="win-bar" aria-hidden="false"><button id="win-min" aria-label="Minimizar" title="Minimizar"><svg class="icon sm"><use href="#i-minus"/></svg></button><button id="win-close" aria-label="Fechar (continua na bandeja)" title="Fechar (continua na bandeja)"><svg class="icon sm"><use href="#i-x"/></svg></button></div>
   <script src="/static/app.js"></script>
   <script src="/static/vendor/jssip.min.js"></script>
   <script src="/static/webphone.js"></script>

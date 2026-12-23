@@ -9,9 +9,10 @@ from sqlalchemy.orm import Session
 
 from .. import schemas
 from ..db import get_db
-from ..models import CallRecord, Campaign, Extension, Tenant, Trunk, User
+from ..models import AppSession, CallRecord, Campaign, Extension, Tenant, Trunk, User
 from ..security import create_token, get_current_user, hash_password, require_admin, require_superadmin, verify_password
 from .common import audit, schedule_apply
+from .webphone import GatewayIn, _gateway_out, _my_gateway, delete_user_gateway, save_user_gateway
 
 router = APIRouter()
 log = logging.getLogger("pabx.auth")
@@ -25,7 +26,10 @@ LOGIN_MAX, LOGIN_WINDOW = 10, 15 * 60
 
 
 @router.post("/auth/login", response_model=schemas.TokenOut, tags=["auth"])
-def login(request: Request, form: OAuth2PasswordRequestForm = Depends(), db: Session = Depends(get_db)):
+def login(
+    request: Request, form: OAuth2PasswordRequestForm = Depends(), persist: bool = False, db: Session = Depends(get_db)
+):
+    """persist=true (app do Windows): login sem prazo, encerrado só por "Revogar acesso" no painel."""
     ip = request.client.host if request.client else "?"
     now = time.monotonic()
     fails = [t for t in LOGIN_FAILS.get(ip, []) if now - t < LOGIN_WINDOW]
@@ -41,7 +45,13 @@ def login(request: Request, form: OAuth2PasswordRequestForm = Depends(), db: Ses
         tenant = db.get(Tenant, user.tenant_id)
         if not tenant or not tenant.active:
             raise HTTPException(403, "Empresa suspensa. Contate seu fornecedor.")
-    return schemas.TokenOut(access_token=create_token(user), user=schemas.UserOut.model_validate(user))
+    sid = None
+    if persist:
+        sess = AppSession(user_id=user.id)
+        db.add(sess)
+        db.commit()
+        sid = sess.id
+    return schemas.TokenOut(access_token=create_token(user, sid), user=schemas.UserOut.model_validate(user))
 
 
 @router.get("/auth/me", response_model=schemas.UserOut, tags=["auth"])
@@ -190,7 +200,9 @@ def list_users(
 
 
 @router.post("/users", response_model=schemas.UserOut, status_code=201, tags=["usuários"])
-def create_user(data: schemas.UserCreate, user: User = Depends(require_admin), db: Session = Depends(get_db)):
+def create_user(
+    data: schemas.UserCreate, background: BackgroundTasks, user: User = Depends(require_admin), db: Session = Depends(get_db)
+):
     _check_user_payload(user, data, db)
     email = data.email.strip().lower()
     if db.scalar(select(User.id).where(User.email == email)):
@@ -199,12 +211,15 @@ def create_user(data: schemas.UserCreate, user: User = Depends(require_admin), d
     db.add(new)
     audit(db, user, new.tenant_id, "usuario.criar", email)
     db.commit()
+    if new.extension_id:
+        schedule_apply(background)  # supervisor com ramal já pode escutar por código
     return new
 
 
 @router.put("/users/{user_id}", response_model=schemas.UserOut, tags=["usuários"])
 def update_user(
-    user_id: int, data: schemas.UserUpdate, user: User = Depends(require_admin), db: Session = Depends(get_db)
+    user_id: int, data: schemas.UserUpdate, background: BackgroundTasks,
+    user: User = Depends(require_admin), db: Session = Depends(get_db),
 ):
     target = db.get(User, user_id)
     if not target or (user.role != "superadmin" and target.tenant_id != user.tenant_id):
@@ -213,21 +228,76 @@ def update_user(
     email = data.email.strip().lower()
     if db.scalar(select(User.id).where(User.email == email, User.id != user_id)):
         raise HTTPException(409, "E-mail já cadastrado")
+    # ramal, papel ou ativo mudam o dialplan: webphone de "outro PABX" e quem pode escutar por código (*5)
+    relink = (target.extension_id, target.role, target.active) != (data.extension_id, data.role, data.active)
     for k, v in data.model_dump(exclude={"password", "email"}).items():
         setattr(target, k, v)
     target.email = email
     if data.password:
         target.password_hash = hash_password(data.password)
     db.commit()
+    if relink:
+        schedule_apply(background)
     return target
 
 
 @router.delete("/users/{user_id}", status_code=204, tags=["usuários"])
-def delete_user(user_id: int, user: User = Depends(require_admin), db: Session = Depends(get_db)):
+def delete_user(
+    user_id: int, background: BackgroundTasks, user: User = Depends(require_admin), db: Session = Depends(get_db)
+):
     target = db.get(User, user_id)
     if not target or (user.role != "superadmin" and target.tenant_id != user.tenant_id):
         raise HTTPException(404, "Usuário não encontrado")
     if target.id == user.id:
         raise HTTPException(422, "Você não pode excluir a si mesmo")
+    delete_user_gateway(target, db)
     db.delete(target)
     db.commit()
+    schedule_apply(background)  # tira o acesso à escuta por código
+
+
+# ---------------- PABX externo do usuário (ex.: Erasoft) ----------------
+def _target_user(user_id: int, user: User, db: Session) -> User:
+    target = db.get(User, user_id)
+    if not target or (user.role != "superadmin" and target.tenant_id != user.tenant_id):
+        raise HTTPException(404, "Usuário não encontrado")
+    return target
+
+
+@router.post("/users/{user_id}/revoke", tags=["usuários"])
+def revoke_user_sessions(user_id: int, user: User = Depends(require_admin), db: Session = Depends(get_db)):
+    """Desloga o usuário dos apps do Windows (logins sem prazo)."""
+    target = _target_user(user_id, user, db)
+    n = db.query(AppSession).filter(AppSession.user_id == target.id).delete()
+    audit(db, user, target.tenant_id, "usuario.revogar", target.email)
+    db.commit()
+    return {"revoked": n}
+
+
+@router.get("/users/{user_id}/gateway", tags=["usuários"])
+def get_user_gateway(user_id: int, user: User = Depends(require_admin), db: Session = Depends(get_db)):
+    gw = _my_gateway(_target_user(user_id, user, db), db)
+    if not gw:
+        return None
+    out = _gateway_out(gw, db)
+    for k in ("sip_username", "sip_password", "intercoms"):  # credenciais do webphone ficam só com o próprio usuário
+        out.pop(k)
+    return out
+
+
+@router.put("/users/{user_id}/gateway", tags=["usuários"])
+def put_user_gateway(
+    user_id: int, data: GatewayIn, background: BackgroundTasks, user: User = Depends(require_admin), db: Session = Depends(get_db)
+):
+    target = _target_user(user_id, user, db)
+    save_user_gateway(target, data, db)
+    audit(db, user, target.tenant_id, "usuario.pabx_externo", f"{target.email} -> {data.username}@{data.host}")
+    db.commit()
+    schedule_apply(background)
+    return get_user_gateway(user_id, user, db)
+
+
+@router.delete("/users/{user_id}/gateway", status_code=204, tags=["usuários"])
+def del_user_gateway(user_id: int, background: BackgroundTasks, user: User = Depends(require_admin), db: Session = Depends(get_db)):
+    if delete_user_gateway(_target_user(user_id, user, db), db):
+        schedule_apply(background)

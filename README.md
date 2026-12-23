@@ -33,7 +33,11 @@ direto do **IXC Provedor**.
 - **Interfones / portarias (Intelbras e outros porteiros IP SIP):** cada porteiro vira um tronco SIP virtual
   (registro com usuário/senha ou por IP fixo), chama **qualquer número interno** da empresa (ramal, fila, URA), aceita
   vídeo H.264 e repassa o DTMF de abertura da porta. Nunca disca para fora pelas operadoras. Os ramais também podem
-  ligar para o porteiro.
+  ligar para o porteiro. Porteiros que abrem só por requisição HTTP (ex.: Hikvision ISAPI) usam
+  Interfones › **Abertura HTTP** (URL, usuário e senha digest): o botão "Abrir porta" faz o **servidor** enviar o
+  comando, então a URL precisa ser alcançável pelo servidor (redirecionamento de porta liberado só para o IP do PABX, ou VPN).
+  Sem isso, o **app do Windows** num PC da mesma rede do porteiro abre direto pelo IP privado (ex.: `192.168.0.140`):
+  o app faz a requisição e o servidor só calcula a resposta digest, então a senha nunca vai para o PC.
 - **Webphone no navegador** (botão flutuante em todas as telas): liga para ramais, números externos pelos troncos e
   interfones; recebe chamadas junto com o telefone de mesa (inclusive das filas); teclado DTMF, mudo, espera, vídeo do
   porteiro e botão **Abrir porta**. Usa o ramal vinculado ao usuário (Usuários › Editar › Ramal) e conecta pela mesma
@@ -146,6 +150,12 @@ nome;telefone;telefone2;documento;valor
 João da Silva;(11) 98888-7777;1133334444;123.456.789-00;149,90
 ```
 
+Também aceita direto o relatório **Boletos em aberto** do IXC (colunas *Razão social/nome*, *Telefone celular*,
+*Telefone comercial* e o *ID* do cliente). Pelo Erasoft: cadastre-o como **tronco** (host do Erasoft + um ramal dele
+só para o discador) e escolha esse tronco na campanha; no modo *fila*, quem atende vê no webphone **nome, telefone e
+CPF** do cliente (CPF buscado no IXC pelo ID quando a planilha não traz). *Contatos → Exportar mailing (Erasoft)* gera
+o arquivo para o discador do Erasoft: sem acentos, pontos ou traços, telefones e CPF só com números.
+
 ### Falar o valor em aberto (opcional)
 
 A opção “Falar o valor em aberto” usa `SayNumber` em português. Para isso instale no Asterisk um pacote de sons
@@ -153,18 +163,25 @@ A opção “Falar o valor em aberto” usa `SayNumber` em português. Para isso
 `pabx/sys/reais.wav`, `pabx/sys/e.wav` e `pabx/sys/centavos.wav` (WAV 8 kHz mono).
 Sem esses arquivos o restante do call flow funciona normalmente — apenas o valor não é falado.
 
-## Webphone configurável (também para outros PABX)
+## Webphone e outro PABX (ex.: Erasoft)
 
-Aba ⚙ do webphone, como num softphone (3CX/MicroSIP):
-- **Conta:** "PABX UPDOWN" (automático, pelo login do painel) ou **"Conta SIP de outro PABX"**: servidor WebSocket
-  (`wss://…`), domínio, usuário, usuário de autenticação, senha, nome de exibição, STUN/TURN e DTMF (RFC2833/INFO).
-- **Áudio:** microfone e alto-falante. **Chamadas:** não perturbe e atendimento automático. Durante a ligação: mudo,
-  espera, **transferência** (digite o número e toque em transferir) e teclado DTMF.
-- Com outro PABX o histórico fica no próprio aparelho. O outro PABX precisa aceitar SIP por WebSocket/WebRTC
-  (FreePBX, Issabel, Asterisk, Kamailio, 3CX têm essa opção); SIP por UDP puro, como o do MicroSIP, navegador não faz.
-- Nos apps Windows/Android a opção **"Usar com outro PABX (conta SIP)"** usa o webphone embutido no app, sem servidor
-  UPDOWN e sem login. Certificado próprio do outro PABX: o app Windows pede para confirmar a impressão digital; no
-  Android o `wss://` precisa de certificado válido.
+A conta do webphone vem do **cadastro do usuário no painel**: no app/EXE/navegador o usuário só faz login.
+- **Ramal UPDOWN:** campo "Ramal do usuário" em Usuários.
+- **Outro PABX sem WebSocket** (ex.: Erasoft): em Usuários, preencha "PABX externo" (domínio `servidor` ou
+  `servidor:porta`, usuário/ramal, usuário de autenticação se diferente, senha), como no MicroSIP/3CX. O **servidor
+  UPDOWN registra a conta** no outro PABX por SIP comum (UDP 5060) e faz a ponte com o webphone; a senha fica só no
+  servidor. O outro PABX precisa alcançar este servidor (UDP 5060 e 10000-20000). Em ⚙ do webphone aparece o estado do
+  registro. Mudou a conta no painel: o usuário toca "Salvar e reconectar" em ⚙ (ou entra de novo).
+  - Os **porteiros continuam funcionando**: o ramal UPDOWN do usuário (porteiro, filas) toca no mesmo webphone, com
+    vídeo e "Abrir porta"; discar o número de um porteiro vai para ele, o resto vai para o outro PABX.
+  - Ligações pelo outro PABX são **gravadas** e entram no relatório como entrada/saída.
+  - **Transferir** usa REFER (o outro PABX transfere a ligação). **Consultar antes** põe a ligação em espera, liga para o destino pelo webphone e "Completar transferência" une as duas no servidor UPDOWN (REFER com Replaces) — não depende dos códigos `*1`/`*4` do outro PABX; o botão vermelho durante a consulta desliga só o destino.
+  - Telefones/softphones registrados direto no outro PABX (ex.: MicroSIP no Erasoft) não passam pelo UPDOWN: não dá
+    para escutar nem gravar.
+- No webphone, ⚙ tem só microfone/alto-falante, não perturbe (recusa só ligações externas), atendimento automático e,
+  no Windows, iniciar com o sistema.
+- **Escuta por código** (admin/supervisor com ramal ou PABX externo): `*5` + ramal escuta, `*6` sussurra, `*7` entra
+  na conversa; vale o ramal UPDOWN ou o número da pessoa no outro PABX.
 
 ## Apps do webphone (Windows e Android)
 
@@ -179,6 +196,10 @@ certificado para confirmar; depois disso só aceitam aquele certificado (se muda
 cd /root/PABXPROV && bash install/build-apps.sh
 ```
 
+Para atualizar os computadores dos operadores basta subir a versão em `apps/desktop/package.json`, rodar o
+`build-apps.sh` e esperar: cada app Windows (1.6.1 ou mais novo) se atualiza sozinho em até 4 horas ou na próxima vez
+que abrir. A tela do webphone (botões, layout) vem do servidor e já muda com `git pull` + `install.sh`, sem gerar app.
+
 | | Windows | Android |
 |---|---|---|
 | Código | `apps/desktop` | `apps/android` |
@@ -186,6 +207,10 @@ cd /root/PABXPROV && bash install/build-apps.sh
 | Requisitos de build (Linux) | Node 18+, `nsis`, `zip`, Python + Pillow | `openjdk-17-jdk-headless android-sdk-platform-23 aapt zipalign apksigner dalvik-exchange` |
 | Em segundo plano | fecha para a bandeja; opção "Iniciar com o Windows" | serviço em primeiro plano + pedido para ignorar economia de bateria |
 | Chamada recebida | notificação do Windows e janela em destaque | notificação em tela cheia |
+| Instalação pronta | `/downloads/UPDOWN-Webphone-Instalar.bat` (gerado pelo `build-apps.sh`): baixa e instala o app já apontado para este servidor, com o certificado fixado; o usuário só faz o login | — |
+| Transferir | ao clicar em Transferir aparece, ao lado (janela alarga; no celular, embaixo), a lista dos colegas com o **ramal no PABX externo**, agrupada pelas **filas** (ramal externo = mesmo número do ramal interno membro da fila; o setor do usuário primeiro, depois as outras filas e "Outros"), com busca; clicar preenche o destino | lista embaixo da tela |
+| Atualização | **automática**: confere `/downloads/versions.json` ao abrir e a cada 4 h; baixa (com o certificado fixado) e instala em silêncio fora de ligação, reabrindo sozinho | manual: instalar o APK novo por cima |
+| Login | **fica logado sem prazo**; só sai quando o administrador clica em **Revogar acesso** (Usuários) — o app volta à tela de login em até 1 min | como no navegador (expira em 12 h) |
 
 - **Assinatura do Android:** `apps/android/release.keystore` + `keystore.properties` (fora do Git). Guarde-os:
   atualizações do APK precisam da mesma chave, senão o Android recusa instalar por cima.

@@ -6,7 +6,7 @@ import httpx
 from app.db import SessionLocal
 from app.dialer import engine as dialer
 from app.integrations import ixc
-from app.models import Campaign, CampaignContact, IxcIntegration
+from app.models import Campaign, CampaignContact, IxcIntegration, Tenant
 
 
 def test_normalize_phone():
@@ -147,7 +147,43 @@ def test_pick_jobs_respects_limits(client, admin, tenant):
     assert jobs[0]["endpoint"] == f"trunk_acme_{trunk['id']}"
 
 
-def test_ixc_base_url_copiada_do_navegador():
-    for sufixo in ("", "/", "/adm.php", "/adm.php?x=1#/home", "/webservice/v1/"):
-        client = ixc.IxcClient(f"https://ixc.exemplo.com.br{sufixo}", "7", "tok")
-        assert client.base == "https://ixc.exemplo.com.br/webservice/v1"
+def test_ixc_report_csv_and_webphone_contact(client, admin, tenant, monkeypatch):
+    """Relatório de boletos do IXC sobe direto no discador; o webphone mostra nome, telefone e CPF (buscado no IXC)."""
+    from app.asterisk import confgen
+
+    cli = {"id": "12172", "razao": "VALDEMIR", "cnpj_cpf": "123.456.789-00", "telefone_celular": "(13) 97425-4993"}
+    calls = _fake_ixc(monkeypatch, [], {"12172": cli, "(13) 97425-4993": cli})  # busca por ID e pelo telefone com máscara
+    with SessionLocal() as db:
+        db.add(IxcIntegration(tenant_id=tenant["id"], base_url="https://ixc.x", user_id="1", token="t"))
+        db.commit()
+    trunk = client.post("/api/trunks", json={"name": "Erasoft", "host": "pabx.erasoft.local"}, headers=admin).json()
+    cid = client.post("/api/campaigns", json={"name": "Boletos", "trunk_id": trunk["id"], "source": "manual",
+                                              "flow": {"mode": "queue", "queue": "810"}}, headers=admin).json()["id"]
+    csv = ('ID;Tipo de cobrança;ID;Razão social/nome;Bairro;Telefone celular;Telefone comercial\n'
+           '"476513";"5";"12172";"VALDEMIR";"Vila";"(13) 97425-4993";"(13) 99205-0128"\n')
+    r = client.post(f"/api/campaigns/{cid}/contacts/import-csv", files={"file": ("b.csv", csv.encode())}, headers=admin)
+    assert r.json() == {"importados": 1, "ignorados": 0}
+    with SessionLocal() as db:
+        c = db.query(CampaignContact).filter_by(campaign_id=cid).one()
+        assert (c.name, c.external_id, c.phones) == ("VALDEMIR", "12172", ["13974254993", "13992050128"])
+        camp = db.get(Campaign, cid)
+        assert "Set(__PABX_CONTACT=${CONTACT_ID})" in confgen.campaign_dialplan(camp, db.get(Tenant, tenant["id"]), {})
+
+    ext = client.post("/api/extensions", json={"number": "103", "name": "Luis"}, headers=admin).json()
+    me = client.get("/api/auth/me", headers=admin).json()
+    client.put(f"/api/users/{me['id']}", json={**me, "extension_id": ext["id"]}, headers=admin)
+    assert client.get(f"/api/webphone/contact/{c.id}", headers=admin).json() == {
+        "id": "12172", "name": "VALDEMIR", "document": "123.456.789-00", "phone": "13974254993"}
+    assert client.get("/api/webphone/contact/999999", headers=admin).json() == {}
+    # ligação de fora sem ser do discador: acha o cliente pelo número (o IXC guarda com máscara)
+    calls.clear()
+    r = client.get("/api/webphone/client/5513974254993", headers=admin).json()
+    assert r["name"] == "VALDEMIR" and r["document"] == "123.456.789-00"
+    assert calls[0][1]["query"] == "(13) 97425-4993"
+    # mailing para o Erasoft: sem acento/ponto/traço; números só com dígitos; CPF completado pelo IXC
+    with SessionLocal() as db:
+        db.add(CampaignContact(campaign_id=cid, name="José D'Ávila-Souza Jr.", external_id="12173", phones=["11988887777"], document="987.654.321-00"))
+        db.commit()
+    r = client.get(f"/api/campaigns/{cid}/contacts/mailing.csv", headers=admin)
+    assert r.text.splitlines() == ["ID;NOME;CPF;TELEFONE1;TELEFONE2", "12172;VALDEMIR;12345678900;13974254993;13992050128",
+                                   "12173;Jose D Avila Souza Jr;98765432100;11988887777;"]

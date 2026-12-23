@@ -170,7 +170,11 @@ main { margin-left: var(--sidebar-w); min-height: 100vh; display: flex; flex-dir
   .tenant-select select { min-width: 0; max-width: 150px; }
   .tenant-select .label { display: none; }
   .topbar-title { display: none; }
+  .topbar-right { gap: 2px; }
+  .topbar-right .icon-only { width: 34px; padding: 0; }
+  .wp-fab { width: 34px; height: 34px; margin-right: 4px; }
 }
+@media (max-width: 400px) { #ast-status { display: none; } } /* tela estreita: sem espaço para o status da central */
 
 /* ---------------------------------------------------------------- botões e campos */
 .btn { display: inline-flex; align-items: center; justify-content: center; gap: 7px; border: 1px solid var(--border-strong); background: var(--surface); color: var(--text);
@@ -470,12 +474,12 @@ input, select, textarea { background: color-mix(in oklab, var(--surface) 70%, tr
    Webphone
    ============================================================================= */
 .link-btn { background: none; border: 0; padding: 0; font: inherit; color: var(--brand-ink); cursor: pointer; text-decoration: underline dotted; }
-.wp-fab { position: fixed; right: 22px; bottom: 22px; z-index: 95; /* acima do tutorial (89-91): o telefone nunca fica bloqueado */ width: 58px; height: 58px; border-radius: 50%; border: 0; cursor: pointer; color: #fff;
-  background: linear-gradient(135deg, var(--brand), var(--brand-3)); box-shadow: 0 10px 30px -8px var(--brand), 0 0 0 1px rgba(255,255,255,.15) inset; display: grid; place-items: center; transition: transform .15s; }
+.wp-fab { position: relative; flex: none; width: 38px; height: 38px; border-radius: 50%; border: 0; cursor: pointer; color: #fff;
+  background: linear-gradient(135deg, var(--brand), var(--brand-3)); box-shadow: 0 6px 18px -8px var(--brand), 0 0 0 1px rgba(255,255,255,.15) inset; display: grid; place-items: center; transition: transform .15s; }
 .wp-fab:hover { transform: scale(1.06); }
-.wp-fab::after { content: ""; position: absolute; top: 6px; right: 6px; width: 12px; height: 12px; border-radius: 50%; background: var(--muted); border: 2px solid var(--bg); }
+.wp-fab::after { content: ""; position: absolute; top: -1px; right: -1px; width: 11px; height: 11px; border-radius: 50%; background: var(--muted); border: 2px solid var(--bg); }
 .wp-fab.online::after { background: var(--good); box-shadow: 0 0 10px var(--good); }
-.wp { position: fixed; right: 22px; bottom: 92px; z-index: 96; width: 330px; max-height: calc(100vh - 120px); overflow: auto; padding: 14px; border-radius: 20px;
+.wp { position: fixed; right: 22px; top: calc(var(--topbar-h) + 8px); z-index: 96; width: 330px; max-height: calc(100vh - var(--topbar-h) - 24px); overflow: auto; padding: 14px; border-radius: 20px;
   background: color-mix(in oklab, var(--surface) 90%, transparent); border: 1px solid var(--glass-border); box-shadow: var(--shadow-lg);
   -webkit-backdrop-filter: blur(18px); backdrop-filter: blur(18px); animation: pop .18s ease; }
 .wp::before { content: ""; position: absolute; left: 0; right: 0; top: 0; height: 3px; border-radius: 20px 20px 0 0; background: var(--brand-grad); }
@@ -504,11 +508,47 @@ input, select, textarea { background: color-mix(in oklab, var(--surface) 70%, tr
 .wp-btn.door { background: linear-gradient(135deg, var(--accent), var(--brand)); color: #fff; border-color: transparent; flex-basis: 100%; flex-direction: row; justify-content: center; font-size: 14px; padding: 11px; }
 .wp-btn.hangup { background: var(--crit); color: #fff; border-color: transparent; }
 .wp:not(.in-call) #wp-mute, .wp:not(.in-call) #wp-hold, .wp:not(.in-call) #wp-hangup { display: none; }
-.wp-intercoms { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
-.wp-intercoms:empty { display: none; }
+.wp-xfer { display: none; order: -1; gap: 6px; justify-content: center; width: 100%; }
+.wp.xfer .wp-xfer { display: flex; }
+.wp-consult { display: none; order: -1; flex-wrap: wrap; gap: 6px; justify-content: center; width: 100%; }
+.wp-consult > span { width: 100%; text-align: center; font-size: 12px; color: var(--muted); }
+.wp.consult .wp-consult { display: flex; }
+/* lista de colegas ao transferir: ao lado do webphone; em tela estreita, por baixo */
+.wp-dir { display: none; position: fixed; z-index: 96; top: calc(var(--topbar-h) + 8px); right: calc(22px + 300px + 10px); width: 230px;
+  max-height: min(460px, calc(100vh - var(--topbar-h) - 24px)); flex-direction: column; border-radius: 18px; overflow: hidden;
+  border: 1px solid var(--glass-border); background: color-mix(in oklab, var(--surface) 94%, transparent); box-shadow: var(--shadow, 0 10px 30px rgb(0 0 0 / .25)); backdrop-filter: blur(18px); }
+.wp.xfer:not(.hidden) ~ .wp-dir { display: flex; }
+.wp-dir-head { display: grid; gap: 6px; padding: 10px; border-bottom: 1px solid var(--glass-border); }
+.wp-dir-head b { font-size: 13px; }
+.wp-dir-head input { width: 100%; padding: 7px 9px; border-radius: 9px; border: 1px solid var(--glass-border); background: var(--surface-2); color: var(--text); font: 13px var(--font); }
+.wp-dir-list { overflow: auto; padding: 4px; }
+.wp-dir-list button { display: flex; width: 100%; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 9px; border: 0; border-radius: 9px;
+  background: none; color: var(--text); font: 13px var(--font); text-align: left; cursor: pointer; }
+.wp-dir-list button span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.wp-dir-list button b { flex-shrink: 0; font-variant-numeric: tabular-nums; color: var(--accent); }
+.wp-dir-list button:is(:hover, :focus-visible, .sel) { background: var(--brand-soft); }
+.wp-dir-group + .wp-dir-group { margin-top: 6px; }
+.wp-dir-group h4 { position: sticky; top: -4px; z-index: 1; display: flex; align-items: center; gap: 6px; margin: 0; padding: 7px 9px 4px;
+  font: 600 11px var(--font); letter-spacing: .04em; text-transform: uppercase; color: var(--muted); background: color-mix(in oklab, var(--surface) 96%, transparent); }
+.wp-dir-group.mine h4 { color: var(--accent); }
+.wp-dir-group h4 b { margin-left: auto; font: 700 13px var(--font); letter-spacing: 0; font-variant-numeric: tabular-nums; color: var(--accent); }
+.wp-dir-group h4 small { font-size: 10px; font-weight: 500; text-transform: none; letter-spacing: 0; padding: 1px 6px; border-radius: 99px; background: var(--brand-soft); }
+.wp-dir-empty { margin: 10px; font-size: 12px; color: var(--muted); text-align: center; }
 @media (max-width: 720px) {
-  .wp { left: 8px; right: 8px; bottom: 84px; width: auto; }
-  .wp-fab { right: 14px; bottom: 14px; }
+  .wp-dir { top: auto; bottom: 8px; left: 8px; right: 8px; width: auto; max-height: 38vh; }
+}
+/* app: Windows alarga a janela e a lista fica ao lado; Android/celular: lista na parte de baixo */
+html.wp-app .wp-dir { top: auto; bottom: 0; left: 0; right: 0; width: auto; max-height: 40dvh; border-radius: 16px 16px 0 0; }
+html.wp-app:not(.wp-side) .wp.xfer:has(~ .wp-dir .wp-dir-list button:nth-of-type(3), ~ .wp-dir .wp-dir-group:nth-child(2)) .wp-keys { display: none; } /* lista longa no celular ocupa o lugar do teclado */
+html.wp-app.wp-side body.wp-only .wp.xfer { right: 230px; }
+html.wp-app.wp-side .wp-dir-head { -webkit-app-region: drag; app-region: drag; }
+html.wp-app.wp-side .wp-dir-head b { padding-right: 70px; line-height: 22px; } /* arrasta a janela; botões da janela ficam por cima */
+html.wp-app.wp-side .wp-dir-head input { -webkit-app-region: no-drag; app-region: no-drag; }
+html.wp-app.wp-side .wp-dir { top: 0; bottom: 0; left: auto; right: 0; width: 230px; max-height: none; border-radius: 0; border-width: 0 0 0 1px; }
+html.wp-app .wp.kp.xfer .wp-round > #wp-transfer { display: grid; background: var(--brand-soft); color: var(--accent); }
+html.wp-app .wp.xfer #wp-kp { display: none; }
+@media (max-width: 720px) {
+  .wp { left: 8px; right: 8px; width: auto; }
 }
 
 /* Webphone: abas, histórico, dígitos da URA, modo janela/app */
@@ -526,13 +566,17 @@ input, select, textarea { background: color-mix(in oklab, var(--surface) 70%, tr
 .wp-hist-main b { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 14px; }
 .wp-hist-main small { color: var(--muted); font-size: 11.5px; }
 .wp-hist-dur { font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.wp-client { display: flex; flex-direction: column; align-items: center; gap: 2px; margin: 0 0 10px; padding: 8px 12px; border-radius: 10px; font-size: 12.5px; color: var(--text-2);
+  background: color-mix(in oklab, var(--good) 12%, transparent); border: 1px solid color-mix(in oklab, var(--good) 35%, transparent); user-select: text; }
+.wp-client > b { font-size: 14px; color: var(--text); text-align: center; }
+.wp-client span { display: inline-flex; align-items: center; gap: 4px; font-variant-numeric: tabular-nums; }
 .wp-digits { display: inline-flex; align-items: center; gap: 4px; flex-wrap: wrap; justify-content: center; margin: 0 0 10px; padding: 6px 10px; border-radius: 10px;
   font-size: 12.5px; color: var(--text-2); background: color-mix(in oklab, var(--accent) 12%, transparent); border: 1px solid color-mix(in oklab, var(--accent) 35%, transparent); }
 .wp-digits kbd { font: 700 13px ui-monospace, monospace; padding: 1px 7px; border-radius: 6px; background: var(--surface); border: 1px solid var(--glass-border); color: var(--accent); }
 .wp-fab.away::after { background: var(--warn); }
 body.wp-only .sidebar, body.wp-only .topbar, body.wp-only #page, body.wp-only #wp-fab, body.wp-only #wp-close, body.wp-only #wp-popout, body.wp-only .backdrop { display: none !important; }
 body.wp-only main { margin-left: 0; min-height: 100vh; display: grid; place-items: center; padding: 16px; }
-body.wp-only .wp { position: relative; right: auto; bottom: auto; width: min(400px, 100%); max-height: none; }
+body.wp-only .wp { position: relative; right: auto; bottom: auto; top: auto; width: min(400px, 100%); max-height: none; }
 body.wp-only .wp-video { aspect-ratio: 4 / 3; }
 .wp-brand { display: none; }
 body.wp-only main { align-content: center; gap: 18px; }
@@ -546,7 +590,7 @@ body.wp-only .wp-brand img { max-height: 56px; max-width: 240px; }
 /* =============================================================================
    Webphone compacto (estilo softphone)
    ============================================================================= */
-.wp { width: 300px; padding: 10px 10px 8px; border-radius: 18px; bottom: 88px; }
+.wp { width: 300px; padding: 10px 10px 8px; border-radius: 18px; }
 .wp-head { gap: 6px; margin-bottom: 6px; }
 .wp-head-text { flex: 1; display: flex; flex-direction: column; min-width: 0; line-height: 1.2; }
 .wp-head-text b { font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -555,6 +599,17 @@ body.wp-only .wp-brand img { max-height: 56px; max-width: 240px; }
 .wp-dot.ok { background: var(--good); box-shadow: 0 0 8px var(--good); }
 .wp-dot.warn, .wp-dot.away { background: var(--warn); }
 .wp-dot.bad { background: var(--crit); }
+/* chave Disponível (verde) / Não perturbe (vermelha) na barra do webphone */
+.wp-dnd { position: relative; flex-shrink: 0; width: 40px; height: 22px; padding: 0; border: 0; border-radius: 99px; cursor: pointer;
+  background: var(--good, #22c55e); box-shadow: inset 0 0 0 1px rgb(0 0 0 / .12); transition: background .25s; -webkit-app-region: no-drag; app-region: no-drag; }
+.wp-dnd > span { position: absolute; top: 2px; left: 20px; width: 18px; height: 18px; border-radius: 50%; background: #fff; box-shadow: 0 1px 3px rgb(0 0 0 / .35);
+  transition: left .35s cubic-bezier(.34, 1.56, .64, 1), width .2s; } /* curva com "sobra": efeito elástico */
+.wp-dnd:active > span { width: 22px; }
+.wp-dnd.off { background: var(--crit, #e5484d); }
+.wp-dnd.off > span { left: 2px; }
+.wp-dnd.off:active > span { left: 2px; }
+.wp-dnd:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+@media (prefers-reduced-motion: reduce) { .wp-dnd, .wp-dnd > span { transition: none; } }
 .wp-ibtn { width: 28px; height: 28px; display: grid; place-items: center; border: 0; border-radius: 8px; background: none; color: var(--muted); cursor: pointer; }
 .wp-ibtn:hover { background: var(--brand-soft); color: var(--text); }
 .wp-video { aspect-ratio: 16 / 10; margin-bottom: 6px; border-radius: 10px; }
@@ -587,11 +642,8 @@ body.wp-only .wp-brand img { max-height: 56px; max-width: 240px; }
 .wp-settings { display: flex; flex-direction: column; gap: 7px; max-height: 340px; overflow: auto; padding: 2px 2px 4px; }
 .wp-settings label { font-size: 11.5px; gap: 3px; }
 .wp-settings input, .wp-settings select { padding: 6px 8px; font-size: 13px; }
-.wp-settings .wp-custom { display: none; flex-direction: column; gap: 7px; padding: 8px; border-radius: 10px; border: 1px solid var(--glass-border); background: color-mix(in oklab, var(--surface-2) 50%, transparent); }
-.wp-settings.is-custom .wp-custom { display: flex; }
 .wp-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
 .wp-settings .btn { margin-top: 2px; }
-.wp-intercoms { margin-top: 6px; }
 .wp-apps { margin-top: 6px; }
 body.wp-only .wp { width: min(320px, 100%); }
 body.wp-only main { padding: 10px; gap: 10px; }
@@ -637,7 +689,6 @@ html.wp-app .wp-head-text span { color: rgba(255, 255, 255, .78); }
 html.wp-app .wp-dot { box-shadow: 0 0 0 2px rgba(255, 255, 255, .5); }
 
 /* atalhos dos interfones */
-html.wp-app .wp-intercoms { order: 1; justify-content: center; margin: 10px 14px 0; }
 
 /* visor do número */
 html.wp-app .wp-dial { order: 2; margin: auto 0 0; padding: 14px 18px 6px; align-items: center; }
@@ -658,7 +709,7 @@ html.wp-app .wp-call-big:active { transform: scale(.93); }
 
 /* Recentes / Ajustes ocupam o meio */
 html.wp-app :is(.wp-history, .wp-settings) { order: 3; flex: 1 1 auto; flex-shrink: 1; max-height: none; min-height: 0; overflow: auto; margin: 10px 0 0; padding: 0 14px 12px; }
-html.wp-app .wp:is([data-tab="history"], [data-tab="settings"]) :is(.wp-dial, .wp-intercoms, .wp-call-big) { display: none; }
+html.wp-app .wp:is([data-tab="history"], [data-tab="settings"]) :is(.wp-dial, .wp-call-big) { display: none; }
 html.wp-app .wp-hist { padding: 10px 8px; border-bottom: 1px solid color-mix(in oklab, var(--glass-border) 60%, transparent); border-radius: 0; }
 html.wp-app .wp-hist-ic { width: 38px; height: 38px; }
 html.wp-app .wp-settings :is(input, select) { padding: 10px; font-size: 15px; }
@@ -673,7 +724,7 @@ html.wp-app .wp-tabs button span { display: block; }
 html.wp-app .wp-tabs button.on { color: var(--accent); background: none; }
 
 /* tela de chamada */
-html.wp-app .wp.in-call :is(.wp-tabs, .wp-intercoms, .wp-apps, .wp-call-big, .wp-history, .wp-settings, .wp-keys, .wp-dial) { display: none; }
+html.wp-app .wp.in-call :is(.wp-tabs, .wp-apps, .wp-call-big, .wp-history, .wp-settings, .wp-keys, .wp-dial) { display: none; }
 html.wp-app .wp.in-call.kp :is(.wp-keys, .wp-dial) { display: grid; }
 html.wp-app .wp.in-call.kp .wp-dial { display: flex; margin: 8px 0 0; }
 html.wp-app .wp.in-call.kp :is(.wp-avatar, .wp-video) { display: none; }
@@ -735,7 +786,7 @@ html.wp-app .wp-key:hover { box-shadow: inset 0 1px 0 rgba(255, 255, 255, .1), 0
 html.wp-app .wp-key:active { background: color-mix(in oklab, var(--accent) 28%, transparent); }
 html.wp-app .wp-rbtn { backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); box-shadow: inset 0 1px 0 rgba(255, 255, 255, .08); }
 html.wp-app .wp-rbtn.on { background: color-mix(in oklab, var(--accent) 30%, transparent); color: #fff; }
-html.wp-app .wp-tabs, html.wp-app .wp-settings .wp-custom { backdrop-filter: blur(16px); -webkit-backdrop-filter: blur(16px); }
+html.wp-app .wp-tabs { backdrop-filter: blur(16px); -webkit-backdrop-filter: blur(16px); }
 html.wp-app .wp-tabs button.on .icon { filter: drop-shadow(0 0 6px var(--accent)); }
 html.wp-app .wp-head { box-shadow: 0 8px 24px -14px rgba(0, 0, 0, .7); }
 
@@ -763,4 +814,52 @@ html.wp-frameless .win-bar button { pointer-events: auto; -webkit-app-region: no
 html.wp-frameless .win-bar button:hover { opacity: 1; background: rgba(255, 255, 255, .12); }
 html.wp-frameless .win-bar #win-close:hover { background: #e5484d; }
 html.wp-frameless .wp-head { padding-right: 92px; }
+/* no webphone a barra do topo já arrasta a janela: a faixa dos botões não pode cobrir (e bloquear) a chave de status */
+html.wp-frameless body.wp-only .win-bar { left: auto; }
 html.wp-frameless body:not(.wp-only) .win-bar button { color: var(--text); }
+
+/* janela compacta do app (300 px): login, botões da chamada e avatar menores */
+html.wp-app .login-panel { min-width: 0; padding: 52px 14px 14px; }
+html.wp-app .login-card { padding: 22px 18px; gap: 12px; }
+html.wp-app .login-card h2 { font-size: 21px; }
+@media (max-width: 360px) {
+  html.wp-app .wp-round { gap: 14px 12px; }
+  html.wp-app .wp-rbtn { width: 50px; height: 50px; }
+  html.wp-app .wp-rbtn.hangup { width: 62px; height: 62px; }
+  html.wp-app .wp-peer b { font-size: 20px; }
+}
+@media (max-height: 620px) {
+  html.wp-app .wp.in-call .wp-avatar { width: 76px; height: 76px; font-size: 28px; margin-bottom: 10px; }
+  html.wp-app .wp.in-call .wp-avatar .icon { width: 32px; height: 32px; }
+  html.wp-app .wp-incall { gap: 10px; padding-top: 10px; }
+}
+html.wp-app .login { grid-template-columns: minmax(0, 1fr); }
+html.wp-app .login-card .btn { white-space: normal; }
+
+/* nada é cortado: se faltar altura a tela rola e as abas ficam presas embaixo */
+html.wp-app body.wp-only .wp { overflow-y: auto; }
+html.wp-app .wp-tabs { position: sticky; bottom: 0; z-index: 2; }
+/* atalhos dos interfones compactos */
+@media (max-height: 620px) {
+  html.wp-app .wp-dial { padding: 4px 16px 2px; }
+  html.wp-app .wp-dial input { font-size: 24px; }
+  html.wp-app .wp-keys { gap: 7px 20px; margin-top: 2px; }
+  html.wp-app .wp-key { width: 50px; height: 50px; font-size: 20px; }
+  html.wp-app .wp-key small { font-size: 8px; }
+  html.wp-app .wp-call-big { width: 52px; height: 52px; margin: 8px auto 6px; }
+  html.wp-app .wp-tabs { margin-top: 6px; padding-top: 4px; }
+  html.wp-app .wp-tabs button { padding: 4px 0; }
+}
+
+/* janela compacta (280×460): teclado durante a ligação (DTMF/transferir) cabe sem rolar */
+@media (max-height: 500px) {
+  html.wp-app .wp.in-call.kp .wp-key { width: 40px; height: 40px; font-size: 18px; }
+  html.wp-app .wp.in-call.kp .wp-key small { display: none; }
+  html.wp-app .wp.in-call.kp .wp-keys { gap: 4px 18px; }
+  html.wp-app .wp.in-call.kp .wp-call-info { padding-top: 6px; padding-bottom: 0; }
+  html.wp-app .wp.in-call.kp .wp-incall { gap: 8px; padding-top: 6px; padding-bottom: 10px; }
+  html.wp-app .wp.in-call.kp .wp-peer b { font-size: 16px; }
+  html.wp-app .wp.in-call.kp .wp-peer span { display: none; }
+  html.wp-app .wp.in-call.kp .wp-rbtn::after { display: none; }
+  html.wp-app .wp.in-call.kp .wp-dial { margin-top: 0; height: 38px; }
+}

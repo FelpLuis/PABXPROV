@@ -1,18 +1,16 @@
-/* Webphone (JsSIP + WebRTC). Conta "UPDOWN" (automática, pelo painel) ou conta SIP de outro PABX via WebSocket (WSS),
-   como num softphone (3CX/MicroSIP): servidor, usuário, senha, STUN/TURN, DTMF, microfone/alto-falante, não perturbe,
-   atendimento automático, transferência e histórico. */
+/* Webphone (JsSIP + WebRTC). A conta vem do painel ao fazer login: o ramal UPDOWN do usuário ou, se o administrador
+   cadastrou, a conta dele em outro PABX (ex.: Erasoft), que o servidor registra e faz a ponte. No app só ficam
+   microfone/alto-falante, não perturbe, atendimento automático, transferência e histórico. */
 "use strict";
 
 const WP = { ua: null, cfg: null, session: null, error: "", muted: false, held: false, timer: null, ring: null };
 const wp$ = (id) => document.getElementById(id);
-const WP_ACC_KEY = "pabx_wp_account";   // conta SIP (fica só neste dispositivo)
 const WP_PREFS_KEY = "pabx_wp_prefs";   // microfone, alto-falante, não perturbe, atendimento automático
 const WP_HIST_KEY = "pabx_wp_history";  // histórico local (contas de outros PABX)
 
 const wpLoad = (k, d) => { try { return { ...d, ...JSON.parse(localStorage.getItem(k) || "{}") }; } catch { return d; } };
-const wpAccount = () => wpLoad(WP_ACC_KEY, { mode: "updown" });
 const wpPrefs = () => wpLoad(WP_PREFS_KEY, {});
-const wpCustom = () => { const a = wpAccount(); return a.mode === "custom" && a.ws && a.user ? a : null; };
+localStorage.removeItem("pabx_wp_account"); // conta manual das versões antigas (podia guardar senha)
 
 function wpStatus(text, cls = "") {
   wp$("wp-status").textContent = text;
@@ -46,35 +44,31 @@ async function wpMedia() {
 }
 
 async function wpStart() {
-  const custom = wpCustom();
   if (WP.ua || WP.starting || !window.JsSIP) return;
-  if (!custom && !state.token) { if (WP_ONLY) logout(); return; } // conta UPDOWN exige login no painel
+  if (!state.token) { if (WP_ONLY) logout(); return; } // a conta vem do login no painel
   if (!WP_ONLY && WP.standaloneOpen) return wpStatus("Em outra janela", "away");
   WP.starting = true;
   wp$("wp-fab").classList.remove("hidden");
-  let socketUrl;
-  if (custom) {
-    WP.cfg = { custom: true, domain: custom.domain || new URL(custom.ws).hostname, number: custom.user, display_name: custom.display || custom.user,
-      password: custom.password, username: custom.user, authUser: custom.authUser, ice: custom.ice, dtmf: custom.dtmf || "RFC2833", intercoms: [] };
-    socketUrl = custom.ws;
-  } else {
-    try {
-      WP.cfg = await api("GET", "/webphone/config", undefined, { tenant: false });
-    } catch (e) {
-      WP.starting = false;
-      WP.error = e.message;
-      wpStatus("Indisponível", "bad");
-      wp$("wp-me").textContent = "Webphone";
-      wp$("wp-status").title = e.message;
-      return;
-    }
-    WP.cfg.dtmf = "RFC2833";
-    socketUrl = `${location.protocol === "https:" ? "wss" : "ws"}://${location.host}${WP.cfg.ws_path}?token=${encodeURIComponent(state.token)}`;
+  try {
+    // PABX externo cadastrado no usuário (painel › Usuários): o servidor registra nele e faz a ponte
+    const g = await api("GET", "/webphone/gateway", undefined, { tenant: false });
+    WP.cfg = g ? { custom: true, gateway: true, domain: g.domain, number: g.username, display_name: g.display_name || g.username,
+      password: g.sip_password, username: g.sip_username, ws_path: g.ws_path, intercoms: g.intercoms || [] }
+      : await api("GET", "/webphone/config", undefined, { tenant: false });
+  } catch (e) {
+    WP.starting = false;
+    WP.error = e.message;
+    if (state.token) WP.retry = setTimeout(wpStart, 15000); // servidor/rede fora (ex.: PC acabou de ligar): tenta de novo
+    wpStatus("Indisponível", "bad");
+    wp$("wp-me").textContent = "Webphone";
+    wp$("wp-status").title = e.message;
+    return;
   }
+  WP.cfg.dtmf = "RFC2833";
+  const socketUrl = `${location.protocol === "https:" ? "wss" : "ws"}://${location.host}${WP.cfg.ws_path}?token=${encodeURIComponent(state.token)}`;
   WP.error = "";
   const c = WP.cfg;
   wp$("wp-me").textContent = c.display_name === `Ramal ${c.number}` || c.display_name === c.number ? `Ramal ${c.number}` : `${c.display_name} · ${c.number}`;
-  wp$("wp-intercoms").innerHTML = c.intercoms.map((i) => `<button class="btn small" data-wpcall="${esc(i.number)}">${ic("door", "sm")}${esc(i.name)}</button>`).join("");
   try {
     WP.ua = new JsSIP.UA({
       sockets: [new JsSIP.WebSocketInterface(socketUrl)], uri: `sip:${c.username}@${c.domain}`, password: c.password,
@@ -87,13 +81,20 @@ async function wpStart() {
     return wpStatus("Configuração inválida", "bad");
   }
   WP.ua.on("connecting", () => wpStatus("Conectando…", "warn"));
-  WP.ua.on("registered", () => wpStatus(wpPrefs().dnd ? "Não perturbe" : "Online", wpPrefs().dnd ? "away" : "ok"));
+  WP.ua.on("registered", () => {
+    WP.lastOk = Date.now();
+    wpReadyStatus();
+    if (WP.cfg?.gateway) setTimeout(wpGatewayCheck, 4000); // o webphone entrou no servidor; confere o registro no PABX externo
+  });
   WP.ua.on("unregistered", () => wpStatus("Offline", "bad"));
   WP.ua.on("disconnected", () => wpStatus("Sem conexão", "bad"));
   WP.ua.on("registrationFailed", (e) => wpStatus(`Falha: ${e.cause}`, "bad"));
   WP.ua.on("newRTCSession", ({ session, originator, request }) => {
     const incoming = originator === "remote";
-    if (incoming && (WP.session || wpPrefs().dnd)) { // ocupado ou não perturbe
+    // não perturbe só recusa ligação externa: porteiro, ramais e monitoria sempre tocam
+    const external = incoming && !wpIntercom(session.remote_identity.uri.user)
+      && request.getHeader("X-PABX-Origin") === "external";
+    if (incoming && (WP.session || (external && wpPrefs().dnd))) { // ocupado ou não perturbe
       session.terminate({ status_code: 486, reason_phrase: "Busy Here" });
       if (WP.cfg?.custom) wpLocalHistory({ direction: "in", missed: true, number: session.remote_identity.uri.user, name: session.remote_identity.display_name });
       return;
@@ -108,6 +109,7 @@ async function wpStart() {
 }
 
 function wpStop() {
+  clearTimeout(WP.retry);
   if (WP.session) try { WP.session.terminate(); } catch { /* já encerrada */ }
   if (WP.ua) { WP.ua.removeAllListeners(); WP.ua.stop(); } // sem eventos tardios sobrescrevendo o status
   WP.ua = null; WP.cfg = null;
@@ -121,6 +123,7 @@ function wpBindMedia(pc) {
     if (ev.track.kind === "video") {
       wp$("wp-video").srcObject = stream;
       wp$("wp-video").classList.remove("hidden");
+      window.PabxNative?.resize?.("video"); // app Windows: abre espaço para a imagem do porteiro
     } else {
       const audio = wp$("wp-audio");
       audio.srcObject = stream;
@@ -146,6 +149,17 @@ function wpAttach(session, incoming, request) {
   if (lid) { showDigits(); WP.digitsTimer = setInterval(showDigits, 1500); }
   const remote = session.remote_identity;
   const number = remote.uri.user;
+  // discador: mostra o contato discado; outra ligação de fora: o cliente do IXC dono do número
+  const contact = incoming && request && !WP.cfg.custom ? request.getHeader("X-PABX-Contact") : "";
+  if (contact || (incoming && request && !WP.cfg.custom && request.getHeader("X-PABX-Origin") === "external")) {
+    const url = contact ? `/webphone/contact/${encodeURIComponent(contact)}` : `/webphone/client/${encodeURIComponent(number)}`;
+    api("GET", url, undefined, { tenant: false }).then((c) => {
+      if (!c.name || WP.session !== session) return;
+      const p = c.phone.replace(/^(\d\d)(\d{4,5})(\d{4})$/, "($1) $2-$3");
+      wp$("wp-client").innerHTML = `<b>${esc(c.name)}</b><span>${ic("phone", "sm")}${esc(p)}</span>${c.document ? `<span>CPF/CNPJ <b>${esc(c.document)}</b></span>` : ""}`;
+      wp$("wp-client").classList.remove("hidden");
+    }).catch(() => { /* sem IXC ou cliente não encontrado */ });
+  }
   const icm = wpIntercom(number);
   const who = icm ? icm.name : (remote.display_name && remote.display_name !== number ? remote.display_name : "");
   wp$("wp-avatar").innerHTML = icm ? ic("door", "lg") : esc((who || number).split(/\s+/).map((w) => w[0]).slice(0, 2).join("").toUpperCase());
@@ -154,11 +168,15 @@ function wpAttach(session, incoming, request) {
   wp$("wp-peer").innerHTML = `<b>${esc(who || number)}</b>${who ? `<span>${esc(number)}</span>` : ""}`;
   wp$("wp-door").classList.toggle("hidden", !icm);
   wp$("wp-door").dataset.code = icm?.door_code || "";
+  wp$("wp-door").dataset.http = icm?.http ? icm.number : "";
   wpState(incoming ? (icm ? "Interfone chamando…" : "Chamada recebida…") : "Chamando…");
   wp$("wp-answer").classList.toggle("hidden", !incoming);
   if (incoming) wpRing(true);
   if (incoming && window.PabxNative) PabxNative.incoming(String(who || number)); // app Windows/Android: notificação do sistema
   if (incoming && wpPrefs().autoAnswer) setTimeout(() => WP.session === session && wp$("wp-answer").click(), 800);
+  // não espera a coleta de rede (ICE) terminar: em algumas redes ela trava e a ligação nunca sai
+  let iceTimer;
+  session.on("icecandidate", (e) => { clearTimeout(iceTimer); iceTimer = setTimeout(e.ready, 1000); });
   if (session.connection) wpBindMedia(session.connection);
   session.on("peerconnection", (e) => wpBindMedia(e.peerconnection));
   session.on("progress", (e) => {
@@ -194,16 +212,20 @@ function wpAttach(session, incoming, request) {
     }
     wpState(`Encerrada${why}`);
     WP.session = null;
+    if (WP.consult) wpConsultEnd(true); // quem estava em espera desligou: encerra a consulta também
     setTimeout(() => {
       if (WP.session) return;
-      wp$("wp").classList.remove("in-call", "kp");
+      wp$("wp").classList.remove("in-call", "kp", "xfer");
+      wpDir(false);
       wp$("wp-video").classList.add("hidden");
+      window.PabxNative?.resize?.("compact");
       wp$("wp-video").srcObject = null;
       wp$("wp-door").classList.add("hidden");
       wp$("wp-answer").classList.add("hidden");
       ["wp-mute", "wp-hold"].forEach((id) => wp$(id).classList.remove("on"));
       wp$("wp-peer").innerHTML = "";
       wp$("wp-digits").classList.add("hidden");
+      wp$("wp-client").classList.add("hidden");
       wpState("");
     }, 1800);
   };
@@ -231,6 +253,68 @@ async function wpDial(target) {
     rtcOfferConstraints: { offerToReceiveAudio: true, offerToReceiveVideo: !!wpIntercom(target) },
     pcConfig: wpPc(),
   });
+}
+
+// ---------------------------------------------------------------- transferência consultada
+// Como num telefone IP: a ligação fica em espera, uma 2ª ligação vai ao destino e "Completar" une as duas
+// (REFER com Replaces). Tudo no servidor UPDOWN: não depende dos códigos de transferência do PABX externo.
+function wpShowConsult(text) {
+  wp$("wp-consult-state").textContent = text;
+  wp$("wp").classList.toggle("consult", !!text);
+}
+
+async function wpConsult(target) {
+  const orig = WP.session;
+  orig.hold();
+  WP.held = true; wp$("wp-hold").classList.add("on");
+  wpShowConsult(`Chamando ${target}…`);
+  const mediaStream = await wpMedia();
+  const consult = WP.ua.call(`sip:${target}@${WP.cfg.domain}`, { mediaStream, pcConfig: wpPc(),
+    rtcOfferConstraints: { offerToReceiveAudio: true, offerToReceiveVideo: false } });
+  WP.consult = consult;
+  if (consult.connection) wpBindMedia(consult.connection);
+  consult.on("peerconnection", (e) => wpBindMedia(e.peerconnection));
+  let iceTimer;
+  consult.on("icecandidate", (e) => { clearTimeout(iceTimer); iceTimer = setTimeout(e.ready, 1000); });
+  consult.on("progress", () => wpShowConsult(`Tocando em ${target}…`));
+  consult.on("accepted", () => wpShowConsult(`Falando com ${target}`));
+  const gone = (e) => {
+    if (WP.consult !== consult) return;
+    if (e?.cause && e.cause !== "Terminated") toast(`${target} não atendeu (${e.cause})`, true);
+    wpConsultEnd();
+  };
+  consult.on("ended", gone);
+  consult.on("failed", gone);
+}
+
+// cancela a consulta e volta para quem estava em espera (ou só encerra, se essa ligação já caiu)
+function wpConsultEnd(origGone = false) {
+  const consult = WP.consult;
+  WP.consult = null;
+  wpShowConsult("");
+  if (consult && !consult.isEnded()) try { consult.terminate(); } catch { /* já encerrada */ }
+  consult?.connection?.getSenders().forEach((s) => s.track && s.track.stop());
+  const orig = WP.session;
+  if (origGone || !orig) return;
+  orig.unhold();
+  WP.held = false; wp$("wp-hold").classList.remove("on");
+  const tracks = orig.connection?.getReceivers().map((r) => r.track).filter((t) => t && t.kind === "audio");
+  if (tracks?.length) wp$("wp-audio").srcObject = new MediaStream(tracks); // volta a ouvir quem estava em espera
+}
+
+function wpConsultComplete() {
+  const orig = WP.session, consult = WP.consult;
+  if (!orig || !consult) return;
+  if (!consult.isEstablished()) return toast("Aguarde o destino atender (ou use Transferir)", true);
+  orig.refer(consult.remote_identity.uri, { replaces: consult, eventHandlers: {
+    requestSucceeded: () => { // o servidor uniu as duas pontas: este aparelho sai das duas ligações
+      WP.consult = null; wpShowConsult("");
+      consult.connection?.getSenders().forEach((t) => t.track && t.track.stop());
+      [consult, orig].forEach((s) => { try { if (!s.isEnded()) s.terminate(); } catch { /* já encerrada */ } });
+      toast("Transferência concluída");
+    },
+    requestFailed: () => toast("O servidor recusou a transferência", true),
+  } });
 }
 
 // ---------------------------------------------------------------- sons de telefone (padrão brasileiro)
@@ -292,7 +376,9 @@ function wpRing(on) { // toque de chamada recebida
 function wpKey(k) {
   if (DTMF_HZ[k]) wpBeep(DTMF_HZ[k], 0.12, 0.12); // tom de tecla, como no telefone
   if (WP_ONLY && navigator.vibrate) navigator.vibrate(8); // toque leve no celular
-  if (WP.session && WP.session.isEstablished()) WP.session.sendDTMF(k, { transportType: WP.cfg.dtmf });
+  // no modo transferir o teclado digita o destino em vez de mandar tom
+  const s = WP.consult || WP.session; // durante a consulta as teclas vão para o destino
+  if (s && s.isEstablished() && !wp$("wp").classList.contains("xfer")) s.sendDTMF(k, { transportType: WP.cfg.dtmf });
   else wp$("wp-number").value += k;
 }
 
@@ -333,14 +419,64 @@ async function wpHistory() {
   }).join("") : '<p class="muted" style="text-align:center;margin:8px 0">Nenhuma ligação ainda.</p>';
 }
 
+// registrado: "Online" ou "Não perturbe"; a chave da barra mostra o mesmo estado
+function wpReadyStatus() {
+  const dnd = !!wpPrefs().dnd;
+  wpDndSwitch(dnd);
+  wpStatus(dnd ? "Não perturbe" : "Online", dnd ? "away" : "ok");
+}
+function wpDndSwitch(dnd) {
+  const b = wp$("wp-dnd");
+  b.classList.toggle("off", dnd);
+  b.setAttribute("aria-checked", String(!dnd));
+  b.setAttribute("aria-label", dnd ? "Não perturbe" : "Disponível");
+  b.title = dnd ? "Não perturbe (só ramais e porteiro tocam): clique para Disponível" : "Disponível: clique para Não perturbe";
+}
+function wpSetDnd(dnd) { // não precisa reconectar: a recusa de ligações externas é decidida ao chegar a chamada
+  localStorage.setItem(WP_PREFS_KEY, JSON.stringify({ ...wpPrefs(), dnd }));
+  wpDndSwitch(dnd);
+  if (WP.ua?.isRegistered()) wpReadyStatus();
+  toast(dnd ? "Não perturbe: ligações externas serão recusadas" : "Disponível");
+}
+
+async function wpGatewayCheck() {
+  const g = await api("GET", "/webphone/gateway", undefined, { tenant: false }).catch(() => null);
+  if (!g || !WP.cfg?.gateway || !WP.ua?.isRegistered()) return g;
+  if (g.status !== "registrado") wpStatus(`PABX externo: ${g.status}`, "warn");
+  else wpReadyStatus(); // voltou
+  return g;
+}
+
+// Vigia: depois de a noite toda ligado (suspensão, troca de rede, servidor reiniciado) o registro pode cair
+// sem o JsSIP tentar de novo. Fora de ligação, recria a conexão se ficou mais de 45 s sem registro.
+function wpRestart() {
+  if (!WP.ua || WP.session || WP.starting) return;
+  WP.ua.removeAllListeners(); WP.ua.stop();
+  WP.ua = null;
+  wpStart();
+}
+setInterval(() => {
+  if (!WP.ua) return;
+  if (WP.ua.isRegistered()) { WP.lastOk = Date.now(); if (WP.cfg?.gateway) wpGatewayCheck(); }
+  else if (Date.now() - (WP.lastOk || 0) > 45000) { WP.lastOk = Date.now(); wpRestart(); }
+}, 60000);
+addEventListener("online", () => WP.ua && !WP.ua.isRegistered() && wpRestart()); // a rede voltou
+
 async function wpFillSettings() {
   const f = wp$("wp-settings");
-  const acc = wpAccount(), prefs = wpPrefs();
-  ["mode", "ws", "domain", "user", "authUser", "password", "display", "ice", "dtmf"].forEach((k) => { if (f.elements[k]) f.elements[k].value = acc[k] || (k === "mode" ? "updown" : k === "dtmf" ? "RFC2833" : ""); });
-  if (WP_LOCAL || !state.token) f.elements.mode.value = "custom"; // sem login UPDOWN só existe a conta de outro PABX
-  f.elements.dnd.checked = !!prefs.dnd;
+  const prefs = wpPrefs();
+  f.elements.theme.value = document.documentElement.getAttribute("data-theme") === "light" ? "light" : "dark";
   f.elements.autoAnswer.checked = !!prefs.autoAnswer;
-  f.classList.toggle("is-custom", f.elements.mode.value === "custom");
+  if (window.PabxNative?.autostart) { // só no app do Windows
+    wp$("wp-autostart").classList.remove("hidden");
+    PabxNative.autostart().then((on) => { f.elements.autostart.checked = on; }).catch(() => {});
+  }
+  wp$("wp-gw-status").textContent = "";
+  if (WP.cfg?.gateway) { // conta definida pelo administrador no painel
+    wpGatewayCheck().then((g) => {
+      if (g) wp$("wp-gw-status").textContent = `PABX externo: ${g.username}@${g.host} · registro: ${g.status}`;
+    });
+  }
   let devices = [];
   try { devices = await navigator.mediaDevices.enumerateDevices(); } catch { /* sem permissão */ }
   const opts = (kind, sel) => `<option value="">Padrão do sistema</option>` + devices.filter((d) => d.kind === kind && d.deviceId && d.deviceId !== "default")
@@ -350,17 +486,11 @@ async function wpFillSettings() {
   f.elements.speaker.disabled = !("setSinkId" in HTMLMediaElement.prototype);
 }
 
-function wpSaveSettings(ev) {
+async function wpSaveSettings(ev) {
   ev.preventDefault();
   const f = wp$("wp-settings"), v = (k) => f.elements[k].value.trim();
-  const acc = { mode: v("mode") };
-  if (acc.mode === "custom") {
-    Object.assign(acc, { ws: v("ws"), domain: v("domain"), user: v("user"), authUser: v("authUser"), password: f.elements.password.value, display: v("display"), ice: v("ice"), dtmf: v("dtmf") });
-    if (!/^wss?:\/\/.+/i.test(acc.ws)) return toast("Webphone só conecta por WebSocket (wss://…). Se o PABX não tiver, cadastre-o como tronco no PABX UPDOWN.", true);
-    if (!acc.user) return toast("Informe o usuário SIP", true);
-  }
-  localStorage.setItem(WP_ACC_KEY, JSON.stringify(acc));
-  localStorage.setItem(WP_PREFS_KEY, JSON.stringify({ mic: v("mic"), speaker: v("speaker"), dnd: f.elements.dnd.checked, autoAnswer: f.elements.autoAnswer.checked }));
+  if (window.PabxNative?.autostart) PabxNative.autostart(f.elements.autostart.checked).catch(() => {});
+  localStorage.setItem(WP_PREFS_KEY, JSON.stringify({ mic: v("mic"), speaker: v("speaker"), dnd: !!wpPrefs().dnd, autoAnswer: f.elements.autoAnswer.checked }));
   toast("Configurações salvas");
   wpStop();
   if (WP_ONLY) wp$("wp").classList.remove("hidden");
@@ -378,13 +508,63 @@ function wpTab(tab) {
   if (tab === "settings") wpFillSettings();
 }
 
+// Lista de colegas ao lado da tela de transferir (nome + ramal no PABX externo); só existe no modo transferir.
+function wpDir(on) {
+  const side = !!window.PabxNative?.sideBySide; // app Windows: a janela alarga para a lista caber ao lado
+  if (side && on !== document.documentElement.classList.contains("wp-side")) {
+    document.documentElement.classList.toggle("wp-side", on);
+    PabxNative.resize(on ? "xfer" : wp$("wp-video").classList.contains("hidden") ? "compact" : "video");
+  }
+  if (!on) return;
+  wp$("wp-dir-q").value = "";
+  wp$("wp-dir-list").innerHTML = `<p class="wp-dir-empty">Carregando…</p>`;
+  api("GET", "/webphone/directory", undefined, { tenant: false })
+    .then((r) => { WP.dir = r; wpDirRender(); })
+    .catch(() => { wp$("wp-dir-list").innerHTML = `<p class="wp-dir-empty">Não foi possível carregar a lista</p>`; });
+}
+function wpDirRender() { // agrupado por fila (setor): o do próprio usuário vem primeiro
+  const q = wp$("wp-dir-q").value.trim().toLowerCase();
+  const html = (WP.dir || []).map((g) => {
+    const rows = g.users.filter((u) => !q || u.name.toLowerCase().includes(q) || u.ext.includes(q) || g.queue.toLowerCase().includes(q) || (g.number || "").includes(q));
+    return rows.length ? `<div class="wp-dir-group${g.mine ? " mine" : ""}" role="group" aria-label="${esc(g.queue)}"><h4>${esc(g.queue)}${g.mine ? " <small>seu setor</small>" : ""}${g.number ? `<b title="Número da fila">${esc(g.number)}</b>` : ""}</h4>${
+      rows.map((u) => `<button type="button" data-ext="${esc(u.ext)}" title="Usar o ramal ${esc(u.ext)}"><span>${esc(u.name)}</span><b>${esc(u.ext)}</b></button>`).join("")}</div>` : "";
+  }).join("");
+  wp$("wp-dir-list").innerHTML = html || `<p class="wp-dir-empty">${q ? "Ninguém encontrado" : "Nenhum colega com ramal externo cadastrado"}</p>`;
+}
+
+// App Windows na rede do porteiro abre direto (o servidor só assina o digest); senão quem abre é o servidor.
+async function wpDoorHttp(number) {
+  const path = `/webphone/door/${encodeURIComponent(number)}`, opt = { tenant: false };
+  if (window.PabxNative?.door) {
+    const s = await api("POST", `${path}/sign`, {}, opt);
+    let r = await window.PabxNative.door(s.url, s.body, "");
+    if (r.status === 401 && r.challenge) {
+      const a = await api("POST", `${path}/sign`, { challenge: r.challenge }, opt);
+      r = await window.PabxNative.door(s.url, s.body, a.authorization);
+    }
+    if (r.status >= 200 && r.status < 300) return;
+    if (r.status === 401 || r.status === 403) throw new Error("O porteiro recusou o usuário/senha da abertura");
+    if (r.status) throw new Error(`O porteiro respondeu ${r.status} ao pedido de abertura`);
+    // sem resposta na rede local: tenta pelo servidor (porteiro com redirecionamento de porta/VPN)
+    return api("POST", path, undefined, opt).catch(() => {
+      throw new Error(`Este computador não alcançou o porteiro (${new URL(s.url).host}): ${r.error}`);
+    });
+  }
+  await api("POST", path, undefined, opt).catch((e) => {
+    // navegador/Android ou app antigo não abrem pela rede local
+    throw new Error(`${e.message}. Use o app do Windows 1.6.3 ou superior num PC da rede do porteiro.`);
+  });
+}
+
 function wpInit() {
   if (window.PabxNative?.frameless) { wp$("win-min").onclick = () => PabxNative.minimize(); wp$("win-close").onclick = () => PabxNative.close(); }
   if (WP_ONLY) wp$("wp").classList.remove("hidden");
   wp$("wp").dataset.tab = "keys";
   document.querySelectorAll("[data-wptab]").forEach((b) => (b.onclick = () => wpTab(b.dataset.wptab)));
   wp$("wp-settings").onsubmit = wpSaveSettings;
-  wp$("wp-settings").elements.mode.onchange = (e) => wp$("wp-settings").classList.toggle("is-custom", e.target.value === "custom");
+  wp$("wp-settings").elements.theme.onchange = (e) => setTheme(e.target.value); // muda na hora, sem reconectar
+  wp$("wp-dnd").onclick = () => wpSetDnd(!wpPrefs().dnd);
+  wpDndSwitch(!!wpPrefs().dnd);
   wp$("wp-popout").onclick = () => {
     const w = window.open("/webphone", "updown-webphone", "width=340,height=600");
     if (w) w.focus();
@@ -409,7 +589,7 @@ function wpInit() {
   wp$("wp-close").onclick = () => wp$("wp").classList.add("hidden");
   wp$("wp-call").onclick = () => wpDial();
   wp$("wp-call-big").onclick = () => wpDial();
-  wp$("wp-kp").onclick = () => wp$("wp").classList.toggle("kp");
+  wp$("wp-kp").onclick = () => { wp$("wp").classList.toggle("kp"); wp$("wp").classList.remove("xfer"); wpDir(false); };
   const num = wp$("wp-number");
   wp$("wp-del").onclick = () => { num.value = num.value.slice(0, -1); };
   wp$("wp-del").ondblclick = () => { num.value = ""; };
@@ -421,7 +601,7 @@ function wpInit() {
     else if (e.key === "Enter" && !WP.session) wpDial();
   });
   wp$("wp-number").onkeydown = (e) => { if (e.key === "Enter") wpDial(); };
-  wp$("wp-hangup").onclick = () => WP.session && WP.session.terminate();
+  wp$("wp-hangup").onclick = () => (WP.consult ? wpConsultEnd() : WP.session && WP.session.terminate()); // na consulta, desliga só o destino
   wp$("wp-answer").onclick = async () => {
     const session = WP.session;
     if (!session || session.isEstablished() || WP.answering) return;
@@ -445,29 +625,60 @@ function wpInit() {
     WP.held ? WP.session.hold() : WP.session.unhold();
     wp$("wp-hold").classList.toggle("on", WP.held);
   };
-  wp$("wp-transfer").onclick = () => { // transferência direta (cega) para o número digitado
-    const target = wp$("wp-number").value.replace(/[^0-9A-Za-z*#+._-]/g, "");
+  wp$("wp-transfer").onclick = () => { // abre o modo transferir: teclado digita o ramal de destino
     if (!WP.session || !WP.session.isEstablished()) return;
-    if (!target) return toast("Digite o número de destino e toque em transferir", true);
-    WP.session.refer(`sip:${target}@${WP.cfg.domain}`);
-    toast(`Transferindo para ${target}`);
+    const on = !wp$("wp").classList.contains("xfer");
+    wp$("wp").classList.toggle("xfer", on);
+    wp$("wp").classList.toggle("kp", on);
+    wp$("wp-number").value = "";
+    wpDir(on);
+    if (on) wp$("wp-number").focus();
+  };
+  wp$("wp-dir-q").oninput = wpDirRender;
+  wp$("wp-dir-list").onclick = (e) => {
+    const b = e.target.closest("[data-ext]");
+    if (!b) return;
+    wp$("wp-number").value = b.dataset.ext;
+    wp$("wp-dir-list").querySelectorAll(".sel").forEach((x) => x.classList.remove("sel"));
+    b.classList.add("sel");
+  };
+  wp$("wp-xfer").onclick = (e) => {
+    const b = e.target.closest("[data-xfer]");
+    const target = wp$("wp-number").value.replace(/[^0-9A-Za-z*#+._-]/g, "");
+    if (!b || !WP.session || !WP.session.isEstablished()) return;
+    if (!target) return toast("Digite o ramal de destino", true);
+    const attended = b.dataset.xfer === "attended";
+    if (attended) { wpConsult(target); } else { // direta: REFER; o servidor repassa ao PABX externo quando a ligação está nele
+      const session = WP.session;
+      session.refer(`sip:${target}@${WP.cfg.domain}`, { eventHandlers: {
+        // aceita (202): a ligação já é do destino, este lado sai como num telefone comum
+        requestSucceeded: () => { try { session.terminate(); } catch { /* já encerrada */ } },
+        requestFailed: () => toast(`A transferência para ${target} foi recusada`, true),
+      } });
+    }
+    if (!attended) toast(`Transferindo para ${target}`);
+    wp$("wp").classList.remove("xfer", "kp");
+    wpDir(false);
     wp$("wp-number").value = "";
   };
+  wp$("wp-consult").onclick = (e) => {
+    const b = e.target.closest("[data-consult]");
+    if (b) b.dataset.consult === "complete" ? wpConsultComplete() : wpConsultEnd();
+  };
   wp$("wp-door").onclick = () => {
-    const code = wp$("wp-door").dataset.code;
+    const { code, http } = wp$("wp-door").dataset;
+    if (http) { // porteiro com abertura pela API HTTP (ex.: Hikvision)
+      wp$("wp-door").disabled = true;
+      return wpDoorHttp(http).then(() => toast("Porta aberta")).catch((e) => toast(e.message, true))
+        .finally(() => { wp$("wp-door").disabled = false; });
+    }
     if (!code) return toast("Cadastre o código de abertura no interfone (Configuração › Interfones)", true);
     WP.session.sendDTMF(code, { transportType: WP.cfg.dtmf, duration: 160, interToneGap: 120 });
     toast("Código de abertura enviado");
   };
-  wp$("wp-intercoms").onclick = (e) => { const b = e.target.closest("[data-wpcall]"); if (b) wpDial(b.dataset.wpcall); };
   // números clicáveis em outras telas (ex.: registro de chamadas)
   document.addEventListener("click", (e) => { const b = e.target.closest("[data-wpdial]"); if (b) wpDial(b.dataset.wpdial); });
   addEventListener("beforeunload", () => WP.ua && WP.ua.stop());
 }
 wpInit();
-if (WP_LOCAL) wp$("wp-settings").elements.mode.querySelector('[value="updown"]').remove(); // app sem servidor UPDOWN
-if (document.body.classList.contains("wp-guest") && !wpCustom()) { // primeira vez com outro PABX: abre a configuração
-  wp$("wp-settings").elements.mode.value = "custom";
-  wpTab("settings");
-}
-if ((state.token && state.user) || (WP_ONLY && wpCustom())) wpStart();
+if (state.token && state.user) wpStart();

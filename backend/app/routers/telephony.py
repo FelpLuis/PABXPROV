@@ -1,12 +1,13 @@
 """Rotas de telefonia: ramais, troncos, rotas, filas e URAs."""
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException
+from pydantic import BaseModel, Field
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from .. import schemas
 from ..config import get_settings
 from ..db import get_db
-from ..models import AudioFile, Extension, InboundRoute, Intercom, Ivr, OutboundRoute, Queue, Tenant, Trunk, User
+from ..models import AudioFile, Extension, InboundRoute, Intercom, IntercomHttp, Ivr, OutboundRoute, Queue, Tenant, Trunk, User
 from ..security import generate_secret, require_admin
 from .common import audit, crud_router, ensure_number_free, schedule_apply, tenant_scope
 
@@ -83,6 +84,65 @@ def intercom_provisioning(
         raise HTTPException(404, "Interfone não encontrado")
     s = get_settings()
     return {"servidor": s.sip_public_host, "porta": s.sip_port, "usuario": ic.sip_user, "senha": ic.secret}
+
+
+class IntercomHttpIn(BaseModel):
+    url: str = Field(max_length=300, pattern=r"^https?://[^\s]+$")
+    username: str = Field(min_length=1, max_length=80, pattern=r"^[^\r\n]*$")
+    password: str = Field("", max_length=120, pattern=r"^[^\r\n]*$")  # vazio = manter a atual
+
+
+def _intercom_http(obj_id: int, tenant: Tenant, db: Session) -> tuple[Intercom, IntercomHttp | None]:
+    ic = db.get(Intercom, obj_id)
+    if not ic or ic.tenant_id != tenant.id:
+        raise HTTPException(404, "Interfone não encontrado")
+    cfg = db.get(IntercomHttp, ic.id)
+    return ic, cfg if cfg and cfg.number == ic.number else None
+
+
+@intercoms_router.get("/{obj_id}/http")
+def get_intercom_http(
+    obj_id: int, tenant: Tenant = Depends(tenant_scope), user: User = Depends(require_admin), db: Session = Depends(get_db)
+):
+    """Abertura da porta pela API HTTP do porteiro (sem a senha)."""
+    _, cfg = _intercom_http(obj_id, tenant, db)
+    return {"url": cfg.url, "username": cfg.username} if cfg else None
+
+
+@intercoms_router.put("/{obj_id}/http")
+def save_intercom_http(
+    obj_id: int, data: IntercomHttpIn, tenant: Tenant = Depends(tenant_scope),
+    user: User = Depends(require_admin), db: Session = Depends(get_db),
+):
+    ic, cfg = _intercom_http(obj_id, tenant, db)
+    if not cfg and not data.password:
+        raise HTTPException(422, "Informe a senha do porteiro")
+    stale = db.get(IntercomHttp, ic.id)  # linha de um interfone apagado que tinha o mesmo id
+    if stale and stale is not cfg:
+        db.delete(stale)
+        db.flush()
+    if not cfg:
+        cfg = IntercomHttp(intercom_id=ic.id)
+        db.add(cfg)
+    cfg.number, cfg.url, cfg.username = ic.number, data.url, data.username
+    if data.password:
+        cfg.password = data.password
+    audit(db, user, tenant.id, "interfone.http", f"{ic.number} {data.url}")
+    db.commit()
+    return {"url": cfg.url, "username": cfg.username}
+
+
+@intercoms_router.delete("/{obj_id}/http", status_code=204)
+def delete_intercom_http(
+    obj_id: int, tenant: Tenant = Depends(tenant_scope), user: User = Depends(require_admin), db: Session = Depends(get_db)
+):
+    ic = db.get(Intercom, obj_id)
+    if not ic or ic.tenant_id != tenant.id:
+        raise HTTPException(404, "Interfone não encontrado")
+    cfg = db.get(IntercomHttp, ic.id)
+    if cfg:
+        db.delete(cfg)
+        db.commit()
 ivrs_router = crud_router("/ivrs", Ivr, schemas.IvrBase, schemas.IvrOut, "URA", numbered=True, before_save=_ivr_before_save)
 
 

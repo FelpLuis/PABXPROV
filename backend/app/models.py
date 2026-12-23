@@ -66,6 +66,29 @@ class User(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
 
+class IntercomHttp(Base):
+    """Abertura da porta pela API HTTP do porteiro (ex.: Hikvision ISAPI), feita pelo servidor.
+    number confere que a linha ainda é do mesmo interfone (ids podem ser reaproveitados no SQLite)."""
+
+    __tablename__ = "intercom_http"
+
+    intercom_id: Mapped[int] = mapped_column(ForeignKey("intercoms.id", ondelete="CASCADE"), primary_key=True)
+    number: Mapped[str] = mapped_column(String(10))
+    url: Mapped[str] = mapped_column(String(300))
+    username: Mapped[str] = mapped_column(String(80))
+    password: Mapped[str] = mapped_column(String(120))
+
+
+class AppSession(Base):
+    """Login do app do Windows: não expira; só sai quando o administrador revoga (apaga a linha)."""
+
+    __tablename__ = "app_sessions"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
 # ---------------------------------------------------------------------------
 # Telefonia
 # ---------------------------------------------------------------------------
@@ -194,6 +217,29 @@ class Intercom(Base):
     dest_type: Mapped[str | None] = mapped_column(String(20))  # destino quando o porteiro chama sem número
     dest_value: Mapped[str | None] = mapped_column(String(32))
     active: Mapped[bool] = mapped_column(Boolean, default=True)
+
+
+class SipGateway(Base):
+    """Conta SIP de outro PABX sem WebSocket (ex.: Erasoft): o Asterisk registra nela, como um softphone,
+    e faz a ponte com o webphone do usuário (WebRTC <-> SIP UDP/TCP)."""
+
+    __tablename__ = "sip_gateways"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    tenant_id: Mapped[int] = mapped_column(ForeignKey("tenants.id", ondelete="CASCADE"), index=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), unique=True)
+    host: Mapped[str] = mapped_column(String(120))
+    port: Mapped[int] = mapped_column(Integer, default=5060)
+    transport: Mapped[str] = mapped_column(String(10), default="udp")
+    username: Mapped[str] = mapped_column(String(80))
+    auth_username: Mapped[str | None] = mapped_column(String(80))
+    password: Mapped[str] = mapped_column(String(120))  # da conta externa (o Asterisk precisa dela para registrar)
+    display_name: Mapped[str | None] = mapped_column(String(80))
+    secret: Mapped[str] = mapped_column(String(40))  # senha do endpoint WebRTC gw_{id}w, só para o dono
+
+    @property
+    def endpoint(self) -> str:
+        return f"gw_{self.id}"
 
 
 class Queue(Base):

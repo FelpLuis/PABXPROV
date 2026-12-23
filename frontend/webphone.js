@@ -164,13 +164,10 @@ function wpAttach(session, incoming, request) {
     api("GET", url, undefined, { tenant: false }).then((c) => {
       if (!c.name || WP.session !== session) return notify(number);
       const p = c.phone.replace(/^(\d\d)(\d{4,5})(\d{4})$/, "($1) $2-$3");
-      // quem está ligando: o nome do cliente no lugar do número
-      wp$("wp-peer").innerHTML = `<b>${esc(c.name)}</b><span>${esc(p)}</span>`;
-      wp$("wp-avatar").textContent = c.name.split(/\s+/).map((w) => w[0]).slice(0, 2).join("").toUpperCase();
       notify(`${c.name} · ${p}`);
       const card = wp$("wp-client");
-      card.innerHTML = `<span>${ic("user", "sm")}Cliente${c.id ? ` · ID no IXC <b>${esc(c.id)}</b>` : ""}</span>`  // nome e telefone já estão no topo
-        + (c.document ? `<span>CPF/CNPJ <b>${esc(c.document)}</b></span>` : "") + (c.url ? `<small>Abrir no IXC ↗ (copia o ID)</small>` : "");
+      card.innerHTML = `<b>${esc(c.name)}</b><span>${ic("phone", "sm")}${esc(p)}</span>`
+        + (c.id ? `<span>ID no IXC <b>${esc(c.id)}</b></span>` : "") + (c.document ? `<span>CPF/CNPJ <b>${esc(c.document)}</b></span>` : "") + (c.url ? `<small>Abrir no IXC ↗ (copia o ID)</small>` : "");
       card.disabled = !c.url;
       card.onclick = c.url ? () => {
         // o IXC não abre um cadastro pelo endereço: leva o ID copiado para colar na busca de Clientes

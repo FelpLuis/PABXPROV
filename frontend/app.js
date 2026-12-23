@@ -978,7 +978,7 @@ pages.ixc = async (el) => {
     { name: "user_id", label: "ID do usuário (token)", required: true, help: "Configurações > Usuários > Token" },
     { name: "token", label: "Token", type: "password", help: integ ? "Vazio = manter o atual" : "" },
     { name: "client_url", label: "Link do cadastro do cliente (softphone)", full: true, placeholder: "https://ixc.seuprovedor.com.br/...{id}...",
-      help: "Abra um cliente no IXC, copie o endereço do navegador e troque o número do cliente por {id}. O card do cliente no softphone abre esse link." },
+      help: "Opcional. Vazio = o card do softphone abre o IXC e copia o ID do cliente para colar na busca. Preencha só se o seu IXC abrir um cliente pelo endereço (troque o número do cliente por {id})." },
     { name: "verify_ssl", label: "Verificar certificado SSL", type: "checkbox", default: true },
     { name: "active", label: "Ativa", type: "checkbox", default: true },
   ];

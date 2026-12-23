@@ -217,6 +217,18 @@ def test_ixc_report_csv_and_webphone_contact(client, admin, tenant, monkeypatch)
     assert client.get("/api/webphone/client/011988887777", headers=admin).json()["name"] == "José D'Ávila-Souza Jr."
 
 
+def test_card_link_without_template(client, admin, tenant):
+    """Sem modelo de link: o card abre a tela inicial do IXC (o webphone copia o ID para a busca)."""
+    from app.routers.webphone import _with_url
+
+    with SessionLocal() as db:
+        db.add(IxcIntegration(tenant_id=tenant["id"], base_url="https://ixc.x.com.br/adm.php", user_id="1", token="t"))
+        db.commit()
+        t = db.get(Tenant, tenant["id"])
+        assert _with_url({"id": "8387", "name": "X"}, t, db)["url"] == "https://ixc.x.com.br/adm.php"
+        assert _with_url({}, t, db) == {}
+
+
 def test_init_db_adds_new_columns(tmp_path):
     """Banco criado antes da coluna nova: a API adiciona a coluna ao subir."""
     from sqlalchemy import create_engine, inspect, text

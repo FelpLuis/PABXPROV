@@ -280,10 +280,14 @@ def _contact_info(c: CampaignContact, tenant: Tenant, db: Session, phone: str = 
 
 
 def _with_url(info: dict, tenant: Tenant, db: Session) -> dict:
-    """Link da tela do cadastro no IXC (modelo do painel › Integração IXC, com {id})."""
-    tpl = db.scalar(select(IxcIntegration.client_url).where(IxcIntegration.tenant_id == tenant.id))
+    """Link do IXC para o card: o modelo do painel (com {id}) ou, sem ele, a tela inicial do IXC."""
+    row = db.execute(select(IxcIntegration.client_url, IxcIntegration.base_url).where(IxcIntegration.tenant_id == tenant.id)).first()
     cid = re.sub(r"\D", "", info.get("id") or "")  # só dígitos: o ID vai dentro de uma URL
-    return {**info, "url": tpl.replace("{id}", cid) if tpl and cid else ""} if info else info
+    if not info or not row:
+        return info
+    # o IXC abre o cadastro numa janela dentro do adm.php, sem ID no endereço: o webphone copia o ID para colar na busca
+    home = re.sub(r"(/adm\.php|/webservice/v1)+/?$", "", row.base_url.strip().rstrip("/"), flags=re.I) + "/adm.php"
+    return {**info, "id": cid, "url": row.client_url.replace("{id}", cid) if row.client_url and cid else home}
 
 
 @router.get("/contact/{contact_id}")

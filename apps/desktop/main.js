@@ -1,6 +1,6 @@
 // UPDOWN Webphone para Windows: janela própria com o /webphone do servidor PABX.
 // Traz o próprio motor de navegador (não depende do Chrome instalado).
-const { app, BrowserWindow, Tray, Menu, Notification, dialog, ipcMain, session, nativeImage, screen, net } = require("electron");
+const { app, BrowserWindow, Tray, Menu, Notification, dialog, ipcMain, session, nativeImage, screen, net, shell } = require("electron");
 const { spawn } = require("child_process");
 const fs = require("fs");
 const path = require("path");
@@ -54,8 +54,11 @@ function createWindow() {
   win.webContents.on("did-fail-load", (_e, code, desc, url, isMain) => {
     if (isMain && code !== -3) win.loadFile(path.join(__dirname, "setup.html"), { query: { erro: `${desc} (${url})` } });
   });
-  // links externos não abrem dentro do app
-  win.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
+  // links externos (ex.: cadastro do cliente no IXC) abrem no navegador do PC, nunca dentro do app
+  win.webContents.setWindowOpenHandler(({ url }) => {
+    if (/^https?:\/\//i.test(url)) shell.openExternal(url);
+    return { action: "deny" };
+  });
   openWebphone();
 }
 

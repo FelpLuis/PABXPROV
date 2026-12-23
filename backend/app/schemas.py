@@ -362,6 +362,7 @@ class IxcIntegrationIn(BaseModel):
     token: str
     verify_ssl: bool = True
     active: bool = True
+    client_url: str | None = Field(None, pattern=r"^(https?://\S+)?$")
 
 
 class IxcIntegrationOut(ORM):
@@ -371,6 +372,7 @@ class IxcIntegrationOut(ORM):
     user_id: str
     verify_ssl: bool
     active: bool
+    client_url: str | None = None
     last_sync_at: datetime | None
     token_set: bool = True
 

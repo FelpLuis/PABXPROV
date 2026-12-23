@@ -279,6 +279,13 @@ def _contact_info(c: CampaignContact, tenant: Tenant, db: Session, phone: str = 
     return {"id": c.external_id or "", "name": c.name, "document": c.document or "", "phone": phone}
 
 
+def _with_url(info: dict, tenant: Tenant, db: Session) -> dict:
+    """Link da tela do cadastro no IXC (modelo do painel › Integração IXC, com {id})."""
+    tpl = db.scalar(select(IxcIntegration.client_url).where(IxcIntegration.tenant_id == tenant.id))
+    cid = re.sub(r"\D", "", info.get("id") or "")  # só dígitos: o ID vai dentro de uma URL
+    return {**info, "url": tpl.replace("{id}", cid) if tpl and cid else ""} if info else info
+
+
 @router.get("/contact/{contact_id}")
 def dialer_contact(contact_id: int, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     """Contato da campanha do discador que está sendo transferido para este webphone."""
@@ -286,7 +293,7 @@ def dialer_contact(contact_id: int, user: User = Depends(get_current_user), db: 
     if not tenant:
         return {}
     c = db.scalar(select(CampaignContact).join(Campaign).where(CampaignContact.id == contact_id, Campaign.tenant_id == tenant.id))
-    return _contact_info(c, tenant, db) if c else {}
+    return _with_url(_contact_info(c, tenant, db), tenant, db) if c else {}
 
 
 @router.get("/client/{phone}")
@@ -305,7 +312,7 @@ def caller_client(phone: str, user: User = Depends(get_current_user), db: Sessio
     ).order_by(CampaignContact.last_call_at.desc())).all()
     c = next((c for c in recent if p in c.phones), None)
     if c:
-        return _contact_info(c, tenant, db, p)
+        return _with_url(_contact_info(c, tenant, db, p), tenant, db)
     ixc = _ixc(tenant, db)
     if not ixc:
         return {}
@@ -317,8 +324,8 @@ def caller_client(phone: str, user: User = Depends(get_current_user), db: Sessio
     if not cli:
         log.info("IXC: nenhum cliente com o telefone %s (recebido como %s)", p, phone)
         return {}
-    return {"id": str(cli.get("id") or ""), "name": (cli.get("razao") or cli.get("fantasia") or "").strip(),
-            "document": cli.get("cnpj_cpf") or "", "phone": normalize_phone(phone)}
+    return _with_url({"id": str(cli.get("id") or ""), "name": (cli.get("razao") or cli.get("fantasia") or "").strip(),
+                      "document": cli.get("cnpj_cpf") or "", "phone": normalize_phone(phone)}, tenant, db)
 
 
 @router.get("/history")

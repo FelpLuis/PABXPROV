@@ -159,7 +159,8 @@ def test_ixc_report_csv_and_webphone_contact(client, admin, tenant, monkeypatch)
     cli = {"id": "12172", "razao": "VALDEMIR", "cnpj_cpf": "123.456.789-00", "telefone_celular": "(13) 97425-4993"}
     calls = _fake_ixc(monkeypatch, [], {"12172": cli, "(13) 97425-4993": cli})  # busca por ID e pelo telefone com máscara
     with SessionLocal() as db:
-        db.add(IxcIntegration(tenant_id=tenant["id"], base_url="https://ixc.x", user_id="1", token="t"))
+        db.add(IxcIntegration(tenant_id=tenant["id"], base_url="https://ixc.x", user_id="1", token="t",
+                              client_url="https://ixc.x/app/cliente/{id}"))
         db.commit()
     trunk = client.post("/api/trunks", json={"name": "Erasoft", "host": "pabx.erasoft.local"}, headers=admin).json()
     cid = client.post("/api/campaigns", json={"name": "Boletos", "trunk_id": trunk["id"], "source": "manual",
@@ -178,7 +179,8 @@ def test_ixc_report_csv_and_webphone_contact(client, admin, tenant, monkeypatch)
     me = client.get("/api/auth/me", headers=admin).json()
     client.put(f"/api/users/{me['id']}", json={**me, "extension_id": ext["id"]}, headers=admin)
     assert client.get(f"/api/webphone/contact/{c.id}", headers=admin).json() == {
-        "id": "12172", "name": "VALDEMIR", "document": "123.456.789-00", "phone": "13974254993"}
+        "id": "12172", "name": "VALDEMIR", "document": "123.456.789-00", "phone": "13974254993",
+        "url": "https://ixc.x/app/cliente/12172"}
     assert client.get("/api/webphone/contact/999999", headers=admin).json() == {}
     # ligação de fora sem ser do discador: acha o cliente pelo número (o IXC guarda com máscara)
     calls.clear()
@@ -206,9 +208,27 @@ def test_ixc_report_csv_and_webphone_contact(client, admin, tenant, monkeypatch)
         db.commit()
     calls.clear()
     assert client.get("/api/webphone/client/011988887777", headers=admin).json() == {
-        "id": "12173", "name": "José D'Ávila-Souza Jr.", "document": "987.654.321-00", "phone": "11988887777"}
+        "id": "12173", "name": "José D'Ávila-Souza Jr.", "document": "987.654.321-00", "phone": "11988887777",
+        "url": "https://ixc.x/app/cliente/12173"}
     assert calls == []
     # usuário só com PABX externo (sem ramal no painel) também vê o cliente
     me = client.get("/api/auth/me", headers=admin).json()
     client.put(f"/api/users/{me['id']}", json={**me, "extension_id": None}, headers=admin)
     assert client.get("/api/webphone/client/011988887777", headers=admin).json()["name"] == "José D'Ávila-Souza Jr."
+
+
+def test_init_db_adds_new_columns(tmp_path):
+    """Banco criado antes da coluna nova: a API adiciona a coluna ao subir."""
+    from sqlalchemy import create_engine, inspect, text
+    from app import main
+
+    eng = create_engine(f"sqlite:///{tmp_path}/old.db")
+    with eng.begin() as conn:
+        conn.execute(text("CREATE TABLE ixc_integrations (id INTEGER PRIMARY KEY, tenant_id INTEGER, base_url VARCHAR(200))"))
+    orig = main.engine
+    main.engine = eng
+    try:
+        main.init_db()
+    finally:
+        main.engine = orig
+    assert "client_url" in {c["name"] for c in inspect(eng).get_columns("ixc_integrations")}

@@ -2,9 +2,13 @@
 import asyncio
 import csv
 import io
+import logging
+import re
+import unicodedata
 
 import httpx
 from fastapi import APIRouter, BackgroundTasks, Depends, File, HTTPException, Query, UploadFile
+from fastapi.responses import Response
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
@@ -16,6 +20,7 @@ from ..models import AudioFile, Campaign, CampaignContact, IxcIntegration, Tenan
 from ..security import require_admin, require_supervisor
 from .common import audit, schedule_apply, tenant_scope
 
+log = logging.getLogger("pabx.dialer")
 router = APIRouter(tags=["discador"])
 
 
@@ -259,7 +264,7 @@ def import_csv(
     user: User = Depends(require_supervisor),
     db: Session = Depends(get_db),
 ):
-    """CSV com colunas: nome;telefone[;telefone2;documento;valor] (separador ; ou ,)."""
+    """CSV com colunas: nome;telefone[;telefone2;documento;valor] (separador ; ou ,), ou o relatório de boletos do IXC."""
     _get_campaign(db, tenant, cid)
     text = file.file.read().decode("utf-8-sig", errors="replace")
     dialect = csv.Sniffer().sniff(text[:2048], delimiters=";,") if text.strip() else csv.excel
@@ -267,15 +272,15 @@ def import_csv(
     ok = skipped = 0
     for row in reader:
         row = {(k or "").strip().lower(): (v or "").strip() for k, v in row.items()}
-        phones = [row.get(k, "") for k in ("telefone", "telefone2", "celular", "fone")]
+        phones = [row.get(k, "") for k in ("telefone", "telefone2", "celular", "fone", "telefone celular", "telefone comercial", "whatsapp")]
         try:
             amount = float((row.get("valor") or "0").replace(".", "").replace(",", ".")) if "," in (row.get("valor") or "") else float(row.get("valor") or 0)
         except ValueError:
             amount = 0.0
         contact = schemas.ContactIn(
-            name=row.get("nome") or "Sem nome", phones=[p for p in phones if p] or ["0"],
+            name=row.get("nome") or row.get("razão social/nome") or row.get("razão social") or row.get("cliente") or "Sem nome", phones=[p for p in phones if p] or ["0"],
             document=row.get("documento") or row.get("cpf") or None, amount_due=amount,
-            external_id=row.get("id") or None,
+            external_id=row.get("id") or None,  # relatório do IXC tem 2 colunas ID: fica a última (a do cliente)
         )
         if _add_contact(db, cid, contact):
             ok += 1
@@ -283,6 +288,45 @@ def import_csv(
             skipped += 1
     db.commit()
     return {"importados": ok, "ignorados": skipped}
+
+
+def mailing_text(value: str | None) -> str:
+    """Texto para o mailing do Erasoft: sem acento, ponto, traço ou outro símbolo."""
+    plain = unicodedata.normalize("NFKD", value or "").encode("ascii", "ignore").decode()
+    return " ".join(re.sub(r"[^A-Za-z0-9 ]", " ", plain).split())
+
+
+@router.get("/campaigns/{cid}/contacts/mailing.csv")
+def export_mailing(
+    cid: int,
+    tenant: Tenant = Depends(tenant_scope),
+    user: User = Depends(require_supervisor),
+    db: Session = Depends(get_db),
+):
+    """Mailing para importar no discador do Erasoft: só letras, números e espaços; telefones e CPF só com dígitos."""
+    _get_campaign(db, tenant, cid)
+    contacts = db.scalars(select(CampaignContact).where(CampaignContact.campaign_id == cid).order_by(CampaignContact.id)).all()
+    integ = db.scalar(select(IxcIntegration).where(IxcIntegration.tenant_id == tenant.id, IxcIntegration.active.is_(True)))
+    missing = [c for c in contacts if not c.document and c.external_id]
+    if integ and missing:  # planilha sem CPF: completa pelo IXC (ID do cliente) e guarda
+        ixc = IxcClient(integ.base_url, integ.user_id, integ.token, integ.verify_ssl, timeout=8)
+        try:
+            with ixc._client() as hc:
+                for c in missing:
+                    cli = ixc.fetch_client(hc, c.external_id)
+                    if cli and cli.get("cnpj_cpf"):
+                        c.document = cli["cnpj_cpf"][:32]
+        except (httpx.HTTPError, RuntimeError, ValueError) as exc:
+            log.warning("IXC: falha ao completar CPF do mailing: %s", exc)
+        db.commit()
+    width = max([len(c.phones) for c in contacts] + [1])
+    buf = io.StringIO()
+    w = csv.writer(buf, delimiter=";", lineterminator="\r\n")
+    w.writerow(["ID", "NOME", "CPF", *[f"TELEFONE{i + 1}" for i in range(width)]])
+    for c in contacts:
+        w.writerow([re.sub(r"\D", "", c.external_id or ""), mailing_text(c.name), re.sub(r"\D", "", c.document or ""),
+                    *[re.sub(r"\D", "", p) for p in c.phones], *[""] * (width - len(c.phones))])
+    return Response(buf.getvalue(), media_type="text/csv", headers={"Content-Disposition": f"attachment; filename=mailing-{cid}.csv"})
 
 
 # Rota genérica de ação deve ficar por último para não capturar /sync-ixc, /contacts...

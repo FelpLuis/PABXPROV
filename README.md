@@ -150,6 +150,12 @@ nome;telefone;telefone2;documento;valor
 João da Silva;(11) 98888-7777;1133334444;123.456.789-00;149,90
 ```
 
+Também aceita direto o relatório **Boletos em aberto** do IXC (colunas *Razão social/nome*, *Telefone celular*,
+*Telefone comercial* e o *ID* do cliente). Pelo Erasoft: cadastre-o como **tronco** (host do Erasoft + um ramal dele
+só para o discador) e escolha esse tronco na campanha; no modo *fila*, quem atende vê no webphone **nome, telefone e
+CPF** do cliente (CPF buscado no IXC pelo ID quando a planilha não traz). *Contatos → Exportar mailing (Erasoft)* gera
+o arquivo para o discador do Erasoft: sem acentos, pontos ou traços, telefones e CPF só com números.
+
 ### Falar o valor em aberto (opcional)
 
 A opção “Falar o valor em aberto” usa `SayNumber` em português. Para isso instale no Asterisk um pacote de sons

@@ -21,7 +21,8 @@ from ..asterisk.ami import get_ami
 from ..asterisk.service import CALL_DIGITS, apply_config_sync
 from ..config import get_settings
 from ..db import SessionLocal, get_db
-from ..models import CallRecord, Extension, Intercom, IntercomHttp, Queue, SipGateway, Tenant, User
+from ..integrations.ixc import IxcClient, normalize_phone
+from ..models import CallRecord, Campaign, CampaignContact, Extension, Intercom, IntercomHttp, IxcIntegration, Queue, SipGateway, Tenant, User
 from .calls import agent_channel_prefixes
 from .common import audit
 from ..security import generate_secret, get_current_user, ip_allowed, user_from_token
@@ -255,6 +256,50 @@ def call_digits(linkedid: str, user: User = Depends(get_current_user), db: Sessi
         return {"digits": []}
     own = tuple(p for p in agent_channel_prefixes(tenant, ext) if p.startswith("PJSIP/"))
     return {"digits": [i["digit"] for i in entry["items"] if not i["channel"].startswith(own)]}
+
+
+def _ixc(tenant: Tenant, db: Session) -> IxcClient | None:
+    integ = db.scalar(select(IxcIntegration).where(IxcIntegration.tenant_id == tenant.id, IxcIntegration.active.is_(True)))
+    return IxcClient(integ.base_url, integ.user_id, integ.token, integ.verify_ssl, timeout=8) if integ else None
+
+
+@router.get("/contact/{contact_id}")
+def dialer_contact(contact_id: int, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    """Contato da campanha do discador que está sendo transferido para este webphone."""
+    _, tenant = _user_extension(user, db)
+    c = db.scalar(select(CampaignContact).join(Campaign).where(CampaignContact.id == contact_id, Campaign.tenant_id == tenant.id))
+    if not c:
+        return {}
+    ixc = _ixc(tenant, db)
+    if not c.document and c.external_id and ixc:  # planilha sem CPF: busca no IXC pelo ID do cliente e guarda
+        try:
+            with ixc._client() as hc:
+                cli = ixc.fetch_client(hc, c.external_id)
+            if cli and cli.get("cnpj_cpf"):
+                c.document = cli["cnpj_cpf"][:32]
+                db.commit()
+        except (httpx.HTTPError, RuntimeError, ValueError) as exc:
+            log.warning("IXC: falha ao buscar o cliente %s: %s", c.external_id, exc)
+    phone = c.phones[c.phone_index % len(c.phones)] if c.phones else ""
+    return {"id": c.external_id or "", "name": c.name, "document": c.document or "", "phone": phone}
+
+
+@router.get("/client/{phone}")
+def caller_client(phone: str, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    """Cliente do IXC dono do número que está ligando (ligação de fora, ex.: pelo PABX externo)."""
+    _, tenant = _user_extension(user, db)
+    ixc = _ixc(tenant, db)
+    if not ixc or not normalize_phone(phone):
+        return {}
+    try:
+        cli = ixc.find_client_by_phone(phone)
+    except (httpx.HTTPError, RuntimeError, ValueError) as exc:
+        log.warning("IXC: falha ao buscar o cliente do número %s: %s", phone, exc)
+        return {}
+    if not cli:
+        return {}
+    return {"id": str(cli.get("id") or ""), "name": (cli.get("razao") or cli.get("fantasia") or "").strip(),
+            "document": cli.get("cnpj_cpf") or "", "phone": normalize_phone(phone)}
 
 
 @router.get("/history")

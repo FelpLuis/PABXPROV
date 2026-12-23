@@ -572,6 +572,7 @@ def campaign_dialplan(campaign: Campaign, tenant: Tenant, audios: dict[int, Audi
         f" same => n,Set(__PABX_TENANT={slug})",
         f" same => n,Set(CDR(campaign_id)={cid})",
         " same => n,Set(CDR(contact_id)=${CONTACT_ID})",
+        " same => n,Set(__PABX_CONTACT=${CONTACT_ID})",  # o webphone de quem atender mostra o cliente
         " same => n,Set(CHANNEL(language)=pt_BR)",
         f" same => n,UserEvent(DialerAnswered,{ev})",
     ]

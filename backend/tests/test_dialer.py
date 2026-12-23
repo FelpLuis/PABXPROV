@@ -145,3 +145,9 @@ def test_pick_jobs_respects_limits(client, admin, tenant):
     assert len(jobs) == 2
     assert jobs[0]["number"] == "011999990000"
     assert jobs[0]["endpoint"] == f"trunk_acme_{trunk['id']}"
+
+
+def test_ixc_base_url_copiada_do_navegador():
+    for sufixo in ("", "/", "/adm.php", "/adm.php?x=1#/home", "/webservice/v1/"):
+        client = ixc.IxcClient(f"https://ixc.exemplo.com.br{sufixo}", "7", "tok")
+        assert client.base == "https://ixc.exemplo.com.br/webservice/v1"

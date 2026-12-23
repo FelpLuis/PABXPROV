@@ -69,7 +69,9 @@ class IxcFilters:
 
 class IxcClient:
     def __init__(self, base_url: str, user_id: str, token: str, verify_ssl: bool = True, timeout: float = 30):
-        self.base = base_url.rstrip("/") + "/webservice/v1"
+        # Aceita a URL copiada do navegador (…/adm.php) ou já com /webservice/v1.
+        root = re.sub(r"/([^/]+\.php|webservice)([/?#].*)?$", "", base_url.strip())
+        self.base = root.rstrip("/") + "/webservice/v1"
         auth = base64.b64encode(f"{user_id}:{token}".encode()).decode()
         self.headers = {"Authorization": f"Basic {auth}", "Content-Type": "application/json", "ixcsoft": "listar"}
         self.verify = verify_ssl

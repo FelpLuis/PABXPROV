@@ -18,6 +18,11 @@ def test_normalize_phone():
     assert ixc.normalize_phone("") is None
 
 
+def test_ixc_base_url_from_browser():
+    for url in ("https://ixc.x.com.br", "https://ixc.x.com.br/", "https://ixc.x.com.br/adm.php", "https://ixc.x.com.br/webservice/v1/"):
+        assert ixc.IxcClient(url, "1", "t").base == "https://ixc.x.com.br/webservice/v1"
+
+
 def test_in_schedule():
     c = Campaign(schedule_days=[1, 2, 3, 4, 5], schedule_start="08:00", schedule_end="18:00")
     # 2026-12-02 é quarta; 13:00 UTC = 10:00 em São Paulo
